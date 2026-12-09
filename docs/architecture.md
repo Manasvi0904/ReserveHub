@@ -1,21 +1,21 @@
 # ReserveHub Architecture
 
-This document describes the architecture for **ReserveHub**, a **college resource reservation and approval management system**, covering the implemented Phase 1–2 foundation and the planned Phase 3–10 workflows.
+This document describes the architecture for **ReserveHub**, a **college resource reservation and approval management system**, covering the implemented Phases 1–3 foundation and the planned Phase 4–10 workflows.
 
 > **Implementation Scope:**
-> - **Implemented (Phases 1–2):** React + Vite plain-CSS landing shell (lint & build verified), centralized environment validation (`server/config/env.js`), Mongoose connection (`server/config/db.js`), server startup orchestration (`server/server.js`), Express app + `GET /api/health` (`server/app.js`), revised `User`/`Resource`/`Booking` models (`server/models/`), centralized error handling (`AppError`, `errorMiddleware`), idempotent 15-resource seeder (`server/scripts/seed.js`), and 38 automated tests (`server/tests/`).
-> - **Planned (Phases 3–10 — Not Yet Implemented):** Password hashing, JWT authentication, manual admin user verification endpoints, resource CRUD, booking request/approval endpoints, concurrency-safe double-booking prevention, `Asia/Kolkata` timezone validation, and frontend feature pages.
+> - **Implemented (Phases 1–3):** React + Vite plain-CSS landing shell (lint & build verified), centralized environment & JWT validation (`server/config/env.js`), Mongoose connection (`server/config/db.js`), server startup orchestration (`server/server.js`), Express app + `GET /api/health` (`server/app.js`), `User`/`Resource`/`Booking` models (`server/models/`), centralized error handling (`AppError`, `errorMiddleware`), idempotent 15-resource seeder (`server/scripts/seed.js`), initial admin CLI seeder (`server/scripts/seedAdmin.js`), Phase 3 authentication API (`/api/auth/register`, `/api/auth/login`, `/api/auth/me`), `protect` & `authorizeRoles` middleware (`server/middleware/authMiddleware.js`), and **69 automated tests across 11 suites** (`server/tests/`).
+> - **Planned (Phases 4–10 — Not Yet Implemented):** Manual admin user verification endpoints, resource CRUD, booking request/approval endpoints, concurrency-safe double-booking prevention, `Asia/Kolkata` timezone validation, frontend feature pages, and production hardening (rate limiting and password-change token revocation).
 
 ---
 
 ## 1. System Overview
 
-ReserveHub follows a decoupled client-server MERN architecture inside a single monorepo (`client/` and `server/`), communicating over RESTful JSON APIs.
+ReserveHub follows a decoupled client-server MERN architecture inside a single monorepo (`client/` and `server/`), communicating over RESTful JSON APIs using `HS256` Bearer JWT authentication.
 
 ```text
 +-------------------------+       HTTP/JSON (Axios)       +------------------------+       Mongoose        +-------------------+
 |    React + Vite SPA     | <---------------------------> |  Express.js v5 API     | <-------------------> |   Local MongoDB   |
-| (Plain CSS, Router)     |  CORS + Bearer JWT (planned)  | (AppError, Middleware) |                       |   (reservehub)    |
+| (Plain CSS, Router)     |  CORS + Bearer JWT (HS256)    | (Routes/Services/Auth) |                       |   (reservehub)    |
 +-------------------------+                               +------------------------+                       +-------------------+
 ```
 
@@ -42,14 +42,55 @@ The backend uses Node.js and Express.js v5 with ES Modules (`"type": "module"`).
 
 1. **`config/env.js`**:
    - Loads `server/.env` via `dotenv.config({ path: ..., quiet: true })`.
-   - Validates `MONGO_URI` (required non-empty string), `PORT` (integer `1–65535`, default `5000`), `NODE_ENV` (default `'development'`), and `CLIENT_URL` (required explicit HTTP/HTTPS origin without wildcards, paths, queries, or credentials when `NODE_ENV=production`; defaults to `'http://localhost:5173'` otherwise).
+   - Validates `MONGO_URI` (required non-empty string), `PORT` (integer `1–65535`, default `5000`), `NODE_ENV` (default `'development'`), `CLIENT_URL` (required explicit HTTP/HTTPS origin without wildcards, paths, queries, or credentials when `NODE_ENV=production`; defaults to `'http://localhost:5173'` otherwise), `JWT_SECRET` (required, `>= 32` UTF-8 bytes in all environments), and `JWT_EXPIRES_IN` (defaults to `'1d'`; positive duration string or positive numeric seconds converted to `Number`).
    - Fails fast with exit code `1` and safe error messages (no secret values logged) on invalid configuration; exports a frozen `env` object.
 2. **`config/db.js`**:
    - `connectDB()` connects via `mongoose.connect(env.mongoUri)`, logs the connected database name, masks any URI credentials in connection errors, logs the sanitized message, and **rethrows** errors so callers control cleanup and exit behavior.
 3. **`server.js`**:
    - Imports `env`, `app`, and `connectDB`, awaits `connectDB()` inside `startServer()`, starts `app.listen(env.port)` only after MongoDB connects, and catches startup errors to exit with code `1`.
 4. **`app.js`**:
-   - Configures `cors({ origin: env.clientUrl })` (without cookie `credentials`, matching planned JWT bearer-token auth), `express.json()`, `GET /api/health`, `notFound`, and `errorHandler`.
+   - Registers middleware in order:
+     1. `cors({ origin: env.clientUrl })` (without cookie `credentials`, matching Bearer JWT auth)
+     2. `express.json()`
+     3. `GET /api/health`
+     4. `app.use('/api/auth', authRoutes)`
+     5. `notFound` (`404`)
+     6. `errorHandler` (last)
+
+### Implemented Backend Layers (`server/`)
+
+- **`validators/authValidator.js`**: `validateRegister` and `validateLogin` enforce plain-object payloads, strict `typeof === 'string'` type checks (blocking NoSQL operator objects), email format/normalization, password length (`8` chars min to `72` UTF-8 bytes max), explicit field allowlisting, public `admin` registration blocking (`403`), and rejection of client-supplied administrative fields (`approvalStatus`, `reviewedBy`, `reviewedAt`, `rejectionReason` -> `403`).
+- **`services/authService.js`**: Implements `registerUser`, `loginUser`, and `sanitizeUser`.
+- **`controllers/authController.js`**: Implements `register`, `login`, and `getMe`.
+- **`routes/authRoutes.js`**: Mounts `POST /api/auth/register`, `POST /api/auth/login`, and `GET /api/auth/me`.
+- **`middleware/authMiddleware.js`**: Implements `protect` and `authorizeRoles(...roles)`.
+- **`middleware/errorMiddleware.js` & `utils/AppError.js`**: Implements `AppError`, `notFound`, and centralized `errorHandler`.
+- **`scripts/seed.js` & `scripts/seedAdmin.js`**: Idempotent resource seeding and CLI admin provisioning.
+
+### Authentication & Authorization Flow *(Implemented in Phase 3)*
+
+1. **Password Hashing:**
+   - Explicit hashing is performed in `authService.js` (`registerUser`) and `seedAdmin.js` using `bcryptjs` with `10` salt rounds (`User.js` has no `pre('save')` hook in Phase 3; `password` uses `select: false`).
+   - Passwords must be at least `8` characters and at most `72` UTF-8 bytes (`Buffer.byteLength`) to match bcrypt's input limit.
+2. **Registration (`POST /api/auth/register`):**
+   - Permits only `faculty` and `club_head`. Forces `approvalStatus: 'pending'`, omits `clubName` for `faculty`, handles duplicate emails (`409` pre-check and MongoDB `11000` race recovery), and issues no JWT.
+3. **Login & Account Approval Enforcement (`POST /api/auth/login`):**
+   - Compares password using `bcryptjs.compare` (running a dummy hash comparison if the user is missing) and returns generic `401 Invalid email or password` on mismatch.
+   - After credential verification succeeds, enforces `approvalStatus === 'approved'`; returns `403` for `'pending'` or `'rejected'` accounts.
+   - Signs JWT with `{ sub: user._id.toString(), role: user.role }`, `env.jwtSecret`, `algorithm: 'HS256'`, and `expiresIn: env.jwtExpiresIn`.
+4. **JWT Verification (`protect` in `authMiddleware.js`):**
+   - Extracts token from `Authorization` header using a case-insensitive `Bearer` scheme comparison.
+   - Verifies token with `jwt.verify(token, env.jwtSecret, { algorithms: ['HS256'] })`, catching expired (`401`) and invalid (`401`) tokens.
+   - Requires a valid positive finite numeric `exp` claim (`401` if absent/invalid) and a valid MongoDB `ObjectId` in `decoded.sub`.
+   - Queries the live user from MongoDB (excluding `password`), returns `401` if deleted, returns `403` if `approvalStatus !== 'approved'`, and attaches sanitized user context (sourced from MongoDB rather than trusting JWT claims) to `req.user`.
+5. **Role-Based Authorization (`authorizeRoles(...roles)`):**
+   - Validates permitted roles (`'club_head'`, `'faculty'`, `'admin'`) at middleware configuration time.
+   - Checks `req.user` (`401` if unauthenticated), enforces `req.user.approvalStatus === 'approved'` (`403` defense-in-depth check), and verifies `roles.includes(req.user.role)` (`403` otherwise).
+6. **Current User Profile (`GET /api/auth/me`):**
+   - Protected by `protect`; returns `200` with `sanitizeUser(req.user)` excluding `password`, `_id`, and `__v`.
+7. **Initial Admin Provisioning (`server/scripts/seedAdmin.js`):**
+   - Reads `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` from environment variables (never hardcoded or required for normal server startup).
+   - Creates `role: 'admin', approvalStatus: 'approved'` with `bcryptjs` (`10` salt rounds); skips cleanly if an approved admin already exists and refuses (`exit 1`) to promote non-admins or reactivate non-approved admins.
 
 ### Health API (`GET /api/health`) *(Implemented)*
 
@@ -60,21 +101,14 @@ The backend uses Node.js and Express.js v5 with ES Modules (`"type": "module"`).
 
 ### Centralized Error-Handling Architecture *(Implemented)*
 
-- **`utils/AppError.js`**: Extends native `Error` with `statusCode`, `status` (`'fail'` or `'error'`), and `isOperational: true` to separate predictable operational errors from unexpected bugs.
+- **`utils/AppError.js`**: Extends native `Error` with `statusCode`, `status` (`'fail'` or `'error'`), and `isOperational: true`.
 - **`middleware/errorMiddleware.js`**:
   - `notFound`: Forwards unmatched routes (`404`) as `AppError` using `req.method` and `req.path` (without echoing query strings).
-  - `errorHandler(err, req, res, next)`:
-    - Delegates to `next(err)` if `res.headersSent` is `true`.
-    - Maps malformed JSON bodies (`SyntaxError`) to HTTP `400`.
-    - Maps Mongoose `ValidationError` to HTTP `400` with safe `{ field, message }` entries (sanitizing nested `CastError` messages).
-    - Maps Mongoose `CastError` to HTTP `400` (`Invalid <field> format`).
-    - Maps MongoDB duplicate-key errors (`code === 11000`) to HTTP `409` exposing duplicate field names only (never duplicate values).
-    - Maps `AppError` / operational errors to their `statusCode`.
-    - Logs unexpected errors safely (redacting `mongodb://` / `mongodb+srv://` credentials and omitting stacks in `production`) and returns HTTP `500` `{ success: false, message: 'Internal server error' }`.
+  - `errorHandler(err, req, res, next)`: Handles `res.headersSent` delegation, malformed JSON (`400`), Mongoose `ValidationError` (`400` with safe field errors), `CastError` (`400`), MongoDB duplicate-key `11000` (`409` with field names only), operational `AppError`, and unexpected `500` responses with credential-redacted server logs.
 
-### Planned Backend Layers *(Not Yet Implemented)*
+### Planned Backend Layers *(Phases 4–6 — Not Yet Implemented)*
 
-- **`routes/`**, **`controllers/`**, **`services/`**, **`validators/`**, and auth/RBAC **`middleware/`** will be added across Phases 3–6.
+- Admin account approval, resource CRUD, and booking request/approval `routes/`, `controllers/`, `services/`, and `validators/` will be added across Phases 4–6.
 
 ---
 
@@ -85,12 +119,12 @@ The backend uses Node.js and Express.js v5 with ES Modules (`"type": "module"`).
 1. **`User` (`server/models/User.js`)**
    - `name`: `String`, required, trimmed, `minlength: 2`, `maxlength: 100`.
    - `email`: `String`, required, `unique: true`, `lowercase: true`, trimmed, regex-validated.
-   - `password`: `String`, required, `select: false` *(password hashing via `bcryptjs` planned for Phase 3)*.
-   - `role`: `String`, required (no default), `enum: ['club_head', 'faculty', 'admin']` *(no regular student access)*.
+   - `password`: `String`, required, `select: false` *(hashed via `bcryptjs` in `authService.js` and `seedAdmin.js`)*.
+   - `role`: `String`, required (no default), `enum: ['club_head', 'faculty', 'admin']`.
    - `approvalStatus`: `String`, `enum: ['pending', 'approved', 'rejected']`, `default: 'pending'`.
-   - `institutionalId`: `String`, trimmed, `maxlength: 50`, required when `role` is `'faculty'` or `'club_head'` *(fictional institutional IDs used for manual verification during the assessment demo)*.
-   - `department`: `String`, trimmed, `maxlength: 100`, required when `role` is `'faculty'` or `'club_head'`.
-   - `clubName`: `String`, trimmed, `maxlength: 100`, required when `role === 'club_head'` only.
+   - `institutionalId`: `String`, trimmed, `maxlength: 50`, required for `faculty` and `club_head`.
+   - `department`: `String`, trimmed, `maxlength: 100`, required for `faculty` and `club_head`.
+   - `clubName`: `String`, trimmed, `maxlength: 100`, required for `club_head` only.
    - Optional review fields: `reviewedBy` (`ObjectId` ref `'User'`), `reviewedAt` (`Date`), `rejectionReason` (`String`, trimmed, `maxlength: 500`).
    - `timestamps: true`.
    - **Indexes:** Unique `{ email: 1 }` and compound `{ approvalStatus: 1, role: 1 }`.
@@ -105,9 +139,9 @@ The backend uses Node.js and Express.js v5 with ES Modules (`"type": "module"`).
    - **Index:** Compound `{ category: 1, isActive: 1 }`.
 
 3. **`Booking` (`server/models/Booking.js`)**
-   - `userId`: `ObjectId` (`ref: 'User'`), required *(many-to-one relationship to `User`)*.
-   - `resourceId`: `ObjectId` (`ref: 'Resource'`), required *(many-to-one relationship to `Resource`)*.
-   - `startTime`: `Date`, required *(historical dates allowed at schema level; future-slot rules belong to the service layer)*.
+   - `userId`: `ObjectId` (`ref: 'User'`), required.
+   - `resourceId`: `ObjectId` (`ref: 'Resource'`), required.
+   - `startTime`: `Date`, required *(historical dates allowed at schema level; future-slot rules belong to the Phase 6 service layer)*.
    - `endTime`: `Date`, required, validated strictly `> startTime`.
    - `purpose`: `String`, required, non-empty after `trim: true`, `maxlength: 500`.
    - `status`: `String`, `enum: ['pending', 'approved', 'rejected', 'cancelled', 'completed']`, `default: 'pending'` *(only `'approved'` bookings should block conflicting time slots in Phase 6)*.
@@ -115,13 +149,10 @@ The backend uses Node.js and Express.js v5 with ES Modules (`"type": "module"`).
    - `timestamps: true`.
    - **Indexes:** `{ resourceId: 1, status: 1, startTime: 1, endTime: 1 }` and `{ userId: 1, startTime: -1 }`.
 
-*(Note: Mongoose `ref` declarations and query indexes do not by themselves enforce referenced-document existence or prevent overlapping time intervals; referential checks and concurrency-safe overlap prevention will be implemented in the booking service layer.)*
+### Database Seeding (`server/scripts/seed.js` & `server/scripts/seedAdmin.js`) *(Implemented)*
 
-### Database Seeding (`server/scripts/seed.js`) *(Implemented)*
-
-- Idempotently seeds **15 sample `Resource` documents** (`14` active across all 9 categories, including `Quiet Study Room` and `Group Study Room` for placement training, plus `1` inactive `Maintenance Room`) matched by `(name, category)` without deleting or modifying existing records.
-- Verified idempotent on repeat runs (`0 inserted, 15 skipped`).
-- Refuses execution when `NODE_ENV=production` and closes the Mongoose connection in `finally` even on failures.
+- `seed.js`: Idempotently seeds **15 sample `Resource` documents** (`14` active across all 9 categories, including `Quiet Study Room` and `Group Study Room` for placement training, plus `1` inactive `Maintenance Room`) matched by `(name, category)` without deleting or modifying existing records; refuses `NODE_ENV=production`.
+- `seedAdmin.js`: Idempotently provisions the initial approved admin account via environment variables.
 
 ---
 
@@ -129,57 +160,51 @@ The backend uses Node.js and Express.js v5 with ES Modules (`"type": "module"`).
 
 ### Testing Architecture (`server/tests/`) *(Implemented)*
 
-- Built with `node:test`, `node:assert/strict`, and native `fetch` (zero external test dependencies), executed via `npm test`:
-  - `user.model.test.js` (`10` tests): Role enum (`club_head`, `faculty`, `admin`), legacy/missing role rejection, `approvalStatus`, conditional `institutionalId`/`department`/`clubName` validation, `password` `select: false`, and indexes.
-  - `resource.model.test.js` (`6` tests): All 9 categories, capacity (`0`/negative/fractional) rejections, `isActive` default, and index metadata.
-  - `booking.model.test.js` (`11` tests): `pending` default, 5 statuses, legacy `'confirmed'` rejection, required/trimmed/non-empty `purpose`, `ObjectId` & date checks, historical dates, and compound indexes.
+- Built with `node:test`, `node:assert/strict`, and native `fetch` (zero external test dependencies), executed sequentially (`--test-concurrency=1`) via `npm test`:
+  - `user.model.test.js` (`10` tests), `resource.model.test.js` (`6` tests), `booking.model.test.js` (`11` tests): In-memory schema validation and metadata/index checks.
+  - `env.test.js` (`5` tests): `JWT_SECRET`, `JWT_EXPIRES_IN` (including numeric-seconds conversion), `CLIENT_URL`, and `MONGO_URI` startup validation.
   - `api.test.js` (`7` tests): Health endpoint (`503` disconnected, `200` connected), CORS headers, `404` route handling, `400` malformed JSON, and an isolated harness verifying `AppError` (`409`) and safe `500` responses.
-  - `db.integration.test.js` (`4` tests): Persistence of institutional/approval/purpose fields, `password` query exclusion, reference population, index creation (including `{ approvalStatus: 1, role: 1 }`), and duplicate email (`11000`) rejection against a dedicated **`reservehub_test`** database (dropped before/after runs so the `reservehub` development database is untouched).
-- **Latest Verified Result:** **38 passed, 0 failed, 0 skipped** across **5 suites**.
+  - `db.integration.test.js` (`4` tests): Persistence, `password` exclusion, reference population, index creation, and duplicate email (`11000`) rejection against `reservehub_test`.
+  - `auth.register.test.js` (`6` tests): Public registration, bcrypt hashing, duplicate/concurrent rejection, admin/role blocking, and administrative field manipulation prevention.
+  - `auth.login.test.js` (`6` tests): Approved login, `HS256` JWT verification, generic `401`, `pending`/`rejected` `403`, and invalid inputs.
+  - `auth.middleware.test.js` (`8` tests): `protect` & `authorizeRoles`, case-insensitive `Bearer` schemes, mandatory `exp` check, deleted/unapproved users, spoofed JWT role rejection, and `approvalStatus` defense-in-depth inside `authorizeRoles`.
+  - `auth.me.test.js` (`2` tests): Authenticated `GET /api/auth/me` profile retrieval, sensitive field exclusion, and unauthenticated/revoked-approval checks.
+  - `seedAdmin.test.js` (`4` tests): CLI admin provisioning, idempotency, refusal to promote/reactivate, and env credential validation.
+- **Latest Verified Result:** **69 passed, 0 failed, 0 skipped** across **11 suites** (isolated `reservehub_test` DB).
+- **Manual Postman Verification:** **10 manual Postman tests** verified `/api/auth/register`, `/api/auth/login`, and `/api/auth/me` prior to the final review fixes in `authMiddleware.js`.
 
-### Known Testing Requirements & Limitations
+### Known Limitations & Deferred Production Hardening
 
-- Local MongoDB must be running on `127.0.0.1:27017` for `npm run seed`, connected `/api/health` tests, and `db.integration.test.js`.
-- `db.integration.test.js` creates and drops the dedicated `reservehub_test` database on each run.
-- `User.password` currently stores whatever string is supplied in schema/integration tests (synthetic hash used in tests); `bcryptjs` hashing is deferred to Phase 3.
-- Booking overlap/double-booking prevention, referential existence validation, and `Asia/Kolkata` timezone validation are not yet implemented.
-- Custom `AppError` (`409`) and `500` responses are verified via an isolated test Express harness because only `/api/health` is mounted on `app.js` in Phase 2.
+- **Rate Limiting (Deferred):** Brute-force rate limiting on `/api/auth/login` and `/api/auth/register` is deferred to Phase 8 / production hardening.
+- **Password-Change Token Revocation (Deferred):** JWT invalidation upon password change (`passwordChangedAt` / `tokenVersion`) is deferred to production hardening.
+- **Local MongoDB Prerequisite:** Integration tests require MongoDB running on `127.0.0.1:27017` and temporarily create/drop `reservehub_test`.
+- **Pending Domain APIs:** Account approval management (Phase 4), resource CRUD & availability (Phase 5), and booking overlap/double-booking prevention in `Asia/Kolkata` (Phase 6) are not yet implemented.
 
 ---
 
 ## 6. CodeZero Reviews & Hardening Summary
 
-- **Activity 1 ([docs/code0-experience.md](file:///c:/Users/manas/OneDrive/Desktop/reservehub/docs/code0-experience.md), [docs/evidence/activity-01-review.md](file:///c:/Users/manas/OneDrive/Desktop/reservehub/docs/evidence/activity-01-review.md)):**
-  - **Implemented (`H3`, `M7`):** Enforced explicit, valid HTTP/HTTPS `CLIENT_URL` origins in production while rejecting wildcards, paths, queries, and credentials.
-  - **Implemented (`M8`):** Refactored `connectDB()` to propagate sanitized errors rather than calling `process.exit(1)`, allowing `server.js` and `seed.js` to handle failures and `finally` cleanup cleanly.
-  - **Deferred to Future Phases:** Password hashing (`H1`), NoSQL-injection sanitization (`H2`), double-booking concurrency protection (`M1`), and referential integrity checks (`M2`/`M3`).
-- **Activity 2 ([docs/activity-02-review.md](file:///c:/Users/manas/OneDrive/Desktop/reservehub/docs/activity-02-review.md)):**
-  - Verified follow-up CodeZero findings against the working tree: confirmed `C1`, `H3`, `H4`, and `M10` as false positives / outdated or intentional dev defaults, deferred `M3` (`{ name, category }` uniqueness trade-off) to Phase 5, and **implemented accepted fix `M4`** in `server/models/Resource.js` (`Category must be one of: ${RESOURCE_CATEGORIES.join(', ')}`).
+- **Activity 1 ([docs/code0-experience.md](file:///c:/Users/manas/OneDrive/Desktop/reservehub/docs/code0-experience.md), [docs/evidence/activity-01-review.md](file:///c:/Users/manas/OneDrive/Desktop/reservehub/docs/evidence/activity-01-review.md)):** Implemented `H3`, `M7`, and `M8` (`env.js` production `CLIENT_URL` validation and `db.js` error propagation).
+- **Activity 2 ([docs/activity-02-review.md](file:///c:/Users/manas/OneDrive/Desktop/reservehub/docs/activity-02-review.md)):** Verified follow-up findings (`C1`, `H3`, `H4`, `M3`, `M4`, `M10`) and implemented accepted fix `M4` in `Resource.js`.
+- **Activity 3 ([docs/evidence/activity-03-review.md](file:///c:/Users/manas/OneDrive/Desktop/reservehub/docs/evidence/activity-03-review.md)):** Phase 3 conditional-pass review (no Critical/High findings); implemented 3 targeted fixes in `authMiddleware.js` (`authorizeRoles` `approvalStatus` check, mandatory JWT `exp` claim validation, case-insensitive `Bearer` scheme) alongside Antigravity supplementary verification of previously uninspected Phase 3 files.
 
 ---
 
-## 7. Planned User Roles, Approval & Booking Workflow *(Phases 3–6 — Not Yet Implemented)*
+## 7. Planned User Roles, Approval & Booking Workflow *(Phases 4–6 — Not Yet Implemented)*
 
-### Account Registration & Manual Admin Verification *(Phases 3–4)*
-
-- **Supported Roles:** `faculty`, `club_head`, and `admin`. Regular student access is excluded.
-- **Public Registration:** Open only to `faculty` and `club_head`. `admin` accounts cannot be created via public registration and will be provisioned internally.
-- **Required Institutional Fields:** Both `faculty` and `club_head` must provide `institutionalId` and `department`; `club_head` must also provide `clubName`.
-- **Manual Verification:** Newly registered accounts start with `approvalStatus: 'pending'` and cannot access protected application features until an `admin` manually verifies their fictional institutional details (for the assessment demonstration) and sets `approvalStatus` to `'approved'` (or `'rejected'`).
-
-### User Roles & Permissions Matrix *(Planned)*
+### User Roles & Permissions Matrix *(Planned for Phases 4–6)*
 
 | Capability | Faculty (`faculty`, approved) | Club Head (`club_head`, approved) | Administrator (`admin`) |
 | --- | --- | --- | --- |
-| Register publicly (`pending` until approved) | Yes | Yes | No |
-| Browse active resources & check slot availability | Yes | Yes | Yes |
-| Submit booking requests (with required `purpose`) | Yes (direct to `admin`) | Yes (direct to `admin`) | Yes |
-| View own booking history | Yes | Yes | Yes |
-| Cancel own bookings | Yes | Yes | Yes |
-| Approve / reject user registrations | No | No | Yes |
-| Create / update / deactivate resources | No | No | Yes |
-| View all booking requests & approve / reject them | No | No | Yes |
-| Cancel other users' bookings | No | No | No |
+| Register publicly (`pending` until approved) *(Implemented)* | Yes | Yes | No |
+| Login & view `/api/auth/me` *(Implemented)* | Yes (approved only) | Yes (approved only) | Yes |
+| Browse active resources & check slot availability *(Planned)* | Yes | Yes | Yes |
+| Submit booking requests (with required `purpose`) *(Planned)* | Yes (direct to `admin`) | Yes (direct to `admin`) | Yes |
+| View own booking history & cancel own bookings *(Planned)* | Yes | Yes | Yes |
+| Approve / reject user registrations *(Planned)* | No | No | Yes |
+| Create / update / deactivate resources *(Planned)* | No | No | Yes |
+| View all booking requests & approve / reject them *(Planned)* | No | No | Yes |
+| Cancel other users' bookings *(Planned)* | No | No | No |
 
 ### One-Hour Slot Request & Single-Level Approval Workflow *(Planned — Phases 5–6)*
 
@@ -193,8 +218,7 @@ The backend uses Node.js and Express.js v5 with ES Modules (`"type": "module"`).
 
 ## 8. Development Roadmap
 
-- **Phase 1 & Phase 2 (Complete & Verified):** Project foundation, environment/DB setup, revised `User`/`Resource`/`Booking` models, centralized error handling, 15-resource idempotent seeder, and 38 automated backend tests.
-- **Phase 3:** Authentication and role-based authorization
+- **Phases 1, 2, and 3 (Complete & Verified):** Foundation, environment/DB setup, revised models, centralized error handling, 15-resource & admin seeders, authentication & RBAC APIs, and 69 passing backend tests.
 - **Phase 4:** Admin account verification and user management
 - **Phase 5:** Resource management and availability
 - **Phase 6:** Booking management, admin approval and double-booking prevention

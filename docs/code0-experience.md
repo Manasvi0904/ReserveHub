@@ -98,3 +98,48 @@ This document records actual development activities performed with Code0 while b
   - Mongoose casting and custom validation serve different purposes.
   - Database indexes and transactions alone do not necessarily prevent overlapping reservations.
   - Reusable database connection functions should allow callers to handle errors and cleanup appropriately.
+
+---
+
+### Activity 3: Phase 3 Authentication & Authorization Review and Supplementary Verification
+
+- **Activity Number & Date:** #3 — 2026-12-09
+- **Development Phase:** Phase 3 (Authentication and Authorization)
+
+- **Task Objective:**
+  - Review the Phase 3 authentication implementation (`register`, `login`, `GET /api/auth/me`, `protect`, `authorizeRoles`, and `seedAdmin.js`) for security, correctness, and adherence to requirements.
+  - Independently verify files omitted from the AI review and implement targeted hardening fixes.
+
+- **Actual Code0 Prompt or Workflow:**
+  - Used the CodeZero VS Code extension to review the Phase 3 authentication and authorization changes after implementing Steps 3.2–3.7 and running manual Postman tests.
+
+- **Code0 Contribution:**
+  - Issued a **conditional pass** verdict with no confirmed Critical or High severity findings.
+  - Flagged three valid low/defense-in-depth improvements:
+    1. Enforcing `approvalStatus === 'approved'` directly inside `authorizeRoles`.
+    2. Rejecting JWTs that lack a valid `exp` claim during verification.
+    3. Making the `Bearer` authentication scheme comparison case-insensitive.
+
+- **Files Affected:**
+  - `server/middleware/authMiddleware.js` (modified via Antigravity to apply the three targeted fixes)
+  - `server/tests/auth.middleware.test.js` (modified via Antigravity to add focused regression tests)
+
+- **Independent Verification Performed:**
+  - Because CodeZero's review was incomplete and contained repetitive analysis, Antigravity independently inspected all uninspected Phase 3 files (`server/services/authService.js`, `server/validators/authValidator.js`, `server/models/User.js`, `server/config/env.js`, `server/app.js`, `server/scripts/seedAdmin.js`, and all auth test suites) and confirmed no Critical or High severity defects.
+  - Ran the full automated backend test suite (`npm.cmd test` in `server/`) against the isolated `reservehub_test` database.
+  - Note: 10 manual Postman checks across `/api/auth/register`, `/api/auth/login`, and `/api/auth/me` also passed prior to the final review fixes.
+
+- **Manual Corrections or Modifications:**
+  - Implemented the three targeted improvements in `server/middleware/authMiddleware.js` and added regression coverage for missing-`exp` JWTs, case-insensitive `Bearer` schemes, and unapproved-user rejection inside `authorizeRoles`.
+  - Explicitly deferred rate limiting on auth routes and password-change token revocation to production hardening (Phase 8).
+
+- **Actual Outcome:**
+  - Final automated test suite passed: **69 passed, 0 failed, 0 skipped across 11 suites**.
+  - Phase 3 authentication and authorization completed cleanly with no Critical or High severity vulnerabilities.
+
+- **Evidence or Screenshots (if available):**
+  - [Phase 3 CodeZero review & supplementary verification report](evidence/activity-03-review.md)
+
+- **Lessons Learned:**
+  - Incomplete or repetitive AI reviews must be treated as partial inputs rather than full-codebase sign-offs; uninspected files still require direct verification.
+  - Defense-in-depth checks (validating `exp` claim presence and re-checking `approvalStatus` in `authorizeRoles`) harden authentication middleware with minimal complexity.
