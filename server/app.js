@@ -3,6 +3,7 @@ import express from 'express';
 import mongoose from 'mongoose';
 import env from './config/env.js';
 import { errorHandler, notFound } from './middleware/errorMiddleware.js';
+import authRoutes from './routes/authRoutes.js';
 
 const app = express();
 
@@ -35,6 +36,8 @@ app.get('/api/health', (_req, res) => {
     timestamp: new Date().toISOString(),
   });
 });
+
+app.use('/api/auth', authRoutes);
 
 app.use(notFound);
 app.use(errorHandler);

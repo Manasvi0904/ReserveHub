@@ -7,6 +7,8 @@ const TEST_MONGO_URI = 'mongodb://127.0.0.1:27017/reservehub_test';
 process.env.NODE_ENV = 'test';
 process.env.MONGO_URI = TEST_MONGO_URI;
 process.env.CLIENT_URL = 'http://localhost:5173';
+process.env.JWT_SECRET = 'test-only-jwt-secret-key-at-least-32-bytes';
+process.env.JWT_EXPIRES_IN = '1d';
 
 const [{ default: app }, { default: AppError }, { notFound, errorHandler }] =
   await Promise.all([

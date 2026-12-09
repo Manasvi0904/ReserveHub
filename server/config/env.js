@@ -10,6 +10,9 @@ dotenv.config({
   quiet: true,
 });
 
+const DURATION_REGEX =
+  /^(\d+(?:\.\d+)?)\s*(ms|s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|week|weeks|y|yr|yrs|year|years)?$/i;
+
 const failConfig = (message) => {
   console.error(`Environment configuration error: ${message}`);
   process.exit(1);
@@ -70,6 +73,46 @@ const parseClientUrl = (rawClientUrl, nodeEnv) => {
   return parsed.origin;
 };
 
+const parseJwtSecret = (rawSecret) => {
+  if (typeof rawSecret !== 'string' || rawSecret.trim().length === 0) {
+    failConfig('JWT_SECRET is required and must be a non-empty string.');
+  }
+
+  const trimmed = rawSecret.trim();
+  if (Buffer.byteLength(trimmed, 'utf8') < 32) {
+    failConfig('JWT_SECRET must be at least 32 bytes long.');
+  }
+
+  return trimmed;
+};
+
+const parseJwtExpiresIn = (rawExpiresIn) => {
+  if (rawExpiresIn === undefined || rawExpiresIn.trim() === '') {
+    return '1d';
+  }
+
+  const trimmed = rawExpiresIn.trim();
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    if (!Number.isFinite(seconds) || seconds <= 0) {
+      failConfig('JWT_EXPIRES_IN must be a positive duration (e.g. 15m, 1h, 1d, or seconds).');
+    }
+    return seconds;
+  }
+
+  const match = DURATION_REGEX.exec(trimmed);
+  if (!match || !match[2]) {
+    failConfig('JWT_EXPIRES_IN must be a positive duration (e.g. 15m, 1h, 1d, or seconds).');
+  }
+
+  const amount = Number(match[1]);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    failConfig('JWT_EXPIRES_IN must be a positive duration (e.g. 15m, 1h, 1d, or seconds).');
+  }
+
+  return trimmed;
+};
+
 const rawMongoUri = process.env.MONGO_URI;
 if (typeof rawMongoUri !== 'string' || rawMongoUri.trim().length === 0) {
   failConfig('MONGO_URI is required and must be a non-empty string.');
@@ -86,6 +129,8 @@ const env = Object.freeze({
   port: parsePort(process.env.PORT),
   mongoUri: rawMongoUri.trim(),
   clientUrl: parseClientUrl(process.env.CLIENT_URL, nodeEnv),
+  jwtSecret: parseJwtSecret(process.env.JWT_SECRET),
+  jwtExpiresIn: parseJwtExpiresIn(process.env.JWT_EXPIRES_IN),
 });
 
 export default env;
