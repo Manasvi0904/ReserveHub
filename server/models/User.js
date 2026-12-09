@@ -1,6 +1,12 @@
 import mongoose from 'mongoose';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const USER_ROLES = ['club_head', 'faculty', 'admin'];
+const APPROVAL_STATUSES = ['pending', 'approved', 'rejected'];
+
+const requiresInstitutionalInfo = function () {
+  return this.role === 'faculty' || this.role === 'club_head';
+};
 
 const userSchema = new mongoose.Schema(
   {
@@ -27,17 +33,68 @@ const userSchema = new mongoose.Schema(
     },
     role: {
       type: String,
+      required: [true, 'Role is required'],
       enum: {
-        values: ['user', 'admin'],
-        message: 'Role must be either user or admin',
+        values: USER_ROLES,
+        message: 'Role must be one of: club_head, faculty, admin',
       },
-      default: 'user',
+    },
+    approvalStatus: {
+      type: String,
+      enum: {
+        values: APPROVAL_STATUSES,
+        message: 'Approval status must be one of: pending, approved, rejected',
+      },
+      default: 'pending',
+    },
+    institutionalId: {
+      type: String,
+      trim: true,
+      maxlength: [50, 'Institutional ID cannot exceed 50 characters'],
+      required: [
+        requiresInstitutionalInfo,
+        'Institutional ID is required for faculty and club heads',
+      ],
+    },
+    department: {
+      type: String,
+      trim: true,
+      maxlength: [100, 'Department cannot exceed 100 characters'],
+      required: [
+        requiresInstitutionalInfo,
+        'Department is required for faculty and club heads',
+      ],
+    },
+    clubName: {
+      type: String,
+      trim: true,
+      maxlength: [100, 'Club name cannot exceed 100 characters'],
+      required: [
+        function () {
+          return this.role === 'club_head';
+        },
+        'Club name is required for club heads',
+      ],
+    },
+    reviewedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+    },
+    reviewedAt: {
+      type: Date,
+    },
+    rejectionReason: {
+      type: String,
+      trim: true,
+      maxlength: [500, 'Rejection reason cannot exceed 500 characters'],
     },
   },
   {
     timestamps: true,
   },
 );
+
+userSchema.index({ approvalStatus: 1, role: 1 });
 
 const User = mongoose.model('User', userSchema);
 

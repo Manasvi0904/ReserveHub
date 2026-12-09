@@ -53,33 +53,64 @@ describe('MongoDB integration on isolated test database', () => {
     }
   });
 
-  it('persists documents and excludes User password from queries by default', async () => {
-    const createdUser = await User.create({
-      name: 'Integration User',
-      email: 'Integration.User@Example.COM',
+  it('persists institutional and approval fields and excludes User password by default', async () => {
+    const createdFaculty = await User.create({
+      name: 'Dr. Kavita Rao',
+      email: 'Kavita.Rao@College.EDU',
       password: SYNTHETIC_HASH,
+      role: 'faculty',
+      institutionalId: 'FAC-201',
+      department: 'Computer Science',
     });
 
-    const foundDefault = await User.findById(createdUser._id).lean();
-    assert.equal(foundDefault.email, 'integration.user@example.com');
-    assert.equal(foundDefault.password, undefined);
+    const createdClubHead = await User.create({
+      name: 'Arjun Verma',
+      email: 'arjun.verma@college.edu',
+      password: SYNTHETIC_HASH,
+      role: 'club_head',
+      institutionalId: 'CLB-305',
+      department: 'Mechanical Engineering',
+      clubName: 'SAE Aero Club',
+      approvalStatus: 'approved',
+    });
 
-    const foundWithPassword = await User.findById(createdUser._id).select('+password').lean();
+    const foundFaculty = await User.findById(createdFaculty._id).lean();
+    assert.equal(foundFaculty.email, 'kavita.rao@college.edu');
+    assert.equal(foundFaculty.role, 'faculty');
+    assert.equal(foundFaculty.approvalStatus, 'pending');
+    assert.equal(foundFaculty.institutionalId, 'FAC-201');
+    assert.equal(foundFaculty.department, 'Computer Science');
+    assert.equal(foundFaculty.password, undefined);
+
+    const foundClubHead = await User.findById(createdClubHead._id).lean();
+    assert.equal(foundClubHead.role, 'club_head');
+    assert.equal(foundClubHead.approvalStatus, 'approved');
+    assert.equal(foundClubHead.clubName, 'SAE Aero Club');
+    assert.equal(foundClubHead.password, undefined);
+
+    const foundWithPassword = await User.findById(createdFaculty._id)
+      .select('+password')
+      .lean();
     assert.equal(foundWithPassword.password, SYNTHETIC_HASH);
   });
 
-  it('persists Resource and Booking with populated references', async () => {
+  it('persists Resource and Booking with purpose, pending status, and populated references', async () => {
     const user = await User.create({
-      name: 'Booker One',
-      email: 'booker1@example.com',
+      name: 'Club Lead One',
+      email: 'clublead1@college.edu',
       password: SYNTHETIC_HASH,
+      role: 'club_head',
+      institutionalId: 'CLB-112',
+      department: 'Information Technology',
+      clubName: 'Open Source Society',
+      approvalStatus: 'approved',
     });
 
     const resource = await Resource.create({
-      name: 'Test Conference Room',
-      description: 'Dedicated integration test room',
-      category: 'conference-room',
-      capacity: 12,
+      name: 'AI Computing Laboratory',
+      description: 'Dedicated integration test laboratory',
+      category: 'laboratory',
+      capacity: 40,
     });
 
     const booking = await Booking.create({
@@ -87,20 +118,25 @@ describe('MongoDB integration on isolated test database', () => {
       resourceId: resource._id,
       startTime: new Date('2026-12-20T09:00:00Z'),
       endTime: new Date('2026-12-20T10:00:00Z'),
+      purpose: 'Open Source Hackathon Orientation',
     });
 
     const populated = await Booking.findById(booking._id)
-      .populate('userId', 'name email role')
+      .populate('userId', 'name email role approvalStatus clubName')
       .populate('resourceId', 'name category capacity')
       .lean();
 
-    assert.equal(populated.status, 'confirmed');
-    assert.equal(populated.userId.email, 'booker1@example.com');
-    assert.equal(populated.resourceId.name, 'Test Conference Room');
-    assert.equal(populated.resourceId.capacity, 12);
+    assert.equal(populated.status, 'pending');
+    assert.equal(populated.purpose, 'Open Source Hackathon Orientation');
+    assert.equal(populated.userId.email, 'clublead1@college.edu');
+    assert.equal(populated.userId.role, 'club_head');
+    assert.equal(populated.userId.clubName, 'Open Source Society');
+    assert.equal(populated.resourceId.name, 'AI Computing Laboratory');
+    assert.equal(populated.resourceId.category, 'laboratory');
+    assert.equal(populated.resourceId.capacity, 40);
   });
 
-  it('creates expected indexes in MongoDB collections', async () => {
+  it('creates expected indexes in MongoDB collections including User approvalStatus/role', async () => {
     const [userIndexes, resourceIndexes, bookingIndexes] = await Promise.all([
       User.collection.indexes(),
       Resource.collection.indexes(),
@@ -110,6 +146,10 @@ describe('MongoDB integration on isolated test database', () => {
     assert.ok(
       userIndexes.some((idx) => idx.key?.email === 1 && idx.unique === true),
       'Expected unique email index on users collection',
+    );
+    assert.ok(
+      userIndexes.some((idx) => idx.key?.approvalStatus === 1 && idx.key?.role === 1),
+      'Expected compound { approvalStatus: 1, role: 1 } index on users collection',
     );
     assert.ok(
       resourceIndexes.some((idx) => idx.key?.category === 1 && idx.key?.isActive === 1),
@@ -133,17 +173,23 @@ describe('MongoDB integration on isolated test database', () => {
 
   it('rejects duplicate user email with MongoDB duplicate key error code 11000', async () => {
     await User.create({
-      name: 'First User',
-      email: 'duplicate@example.com',
+      name: 'First Faculty',
+      email: 'duplicate@college.edu',
       password: SYNTHETIC_HASH,
+      role: 'faculty',
+      institutionalId: 'FAC-901',
+      department: 'Physics',
     });
 
     await assert.rejects(
       () =>
         User.create({
-          name: 'Second User',
-          email: 'DUPLICATE@example.com',
+          name: 'Second Faculty',
+          email: 'DUPLICATE@college.edu',
           password: SYNTHETIC_HASH,
+          role: 'faculty',
+          institutionalId: 'FAC-902',
+          department: 'Physics',
         }),
       (err) => {
         assert.equal(err.code, 11000);

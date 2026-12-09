@@ -4,6 +4,10 @@ const RESOURCE_CATEGORIES = [
   'meeting-room',
   'conference-room',
   'study-room',
+  'laboratory',
+  'seminar-hall',
+  'auditorium',
+  'classroom',
   'equipment',
   'other',
 ];
@@ -28,7 +32,7 @@ const resourceSchema = new mongoose.Schema(
       required: [true, 'Category is required'],
       enum: {
         values: RESOURCE_CATEGORIES,
-        message: 'Category must be one of: meeting-room, conference-room, study-room, equipment, other',
+        message: `Category must be one of: ${RESOURCE_CATEGORIES.join(', ')}`,
       },
     },
     capacity: {

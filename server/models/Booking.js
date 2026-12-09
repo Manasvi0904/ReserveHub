@@ -1,6 +1,12 @@
 import mongoose from 'mongoose';
 
-const BOOKING_STATUSES = ['confirmed', 'cancelled', 'completed'];
+const BOOKING_STATUSES = [
+  'pending',
+  'approved',
+  'rejected',
+  'cancelled',
+  'completed',
+];
 
 const isValidDate = (value) =>
   value instanceof Date && !Number.isNaN(value.getTime());
@@ -34,13 +40,32 @@ const bookingSchema = new mongoose.Schema(
         message: 'End time must be strictly after start time',
       },
     },
+    purpose: {
+      type: String,
+      required: [true, 'Booking purpose is required'],
+      trim: true,
+      maxlength: [500, 'Booking purpose cannot exceed 500 characters'],
+    },
+    // Only 'approved' bookings should block conflicting time slots in future booking logic.
     status: {
       type: String,
       enum: {
         values: BOOKING_STATUSES,
-        message: 'Status must be one of: confirmed, cancelled, completed',
+        message: 'Status must be one of: pending, approved, rejected, cancelled, completed',
       },
-      default: 'confirmed',
+      default: 'pending',
+    },
+    reviewedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+    },
+    reviewedAt: {
+      type: Date,
+    },
+    adminNote: {
+      type: String,
+      trim: true,
+      maxlength: [500, 'Admin note cannot exceed 500 characters'],
     },
   },
   {

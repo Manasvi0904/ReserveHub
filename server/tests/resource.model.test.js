@@ -18,13 +18,23 @@ describe('Resource model schema validation', () => {
     assert.equal(resource.isActive, true);
   });
 
-  it('accepts all supported categories', async () => {
-    const categories = ['meeting-room', 'conference-room', 'study-room', 'equipment', 'other'];
+  it('accepts all nine supported categories', async () => {
+    const categories = [
+      'meeting-room',
+      'conference-room',
+      'study-room',
+      'laboratory',
+      'seminar-hall',
+      'auditorium',
+      'classroom',
+      'equipment',
+      'other',
+    ];
 
     for (const category of categories) {
       const resource = new Resource({
         name: `Resource ${category}`,
-        description: 'Valid description',
+        description: 'Valid college resource description',
         category,
         capacity: 1,
       });
@@ -47,9 +57,9 @@ describe('Resource model schema validation', () => {
 
   it('rejects invalid categories', async () => {
     const resource = new Resource({
-      name: 'Auditorium',
-      description: 'Large hall',
-      category: 'auditorium',
+      name: 'Sports Complex',
+      description: 'Outdoor ground',
+      category: 'sports-ground',
       capacity: 50,
     });
 
@@ -65,7 +75,7 @@ describe('Resource model schema validation', () => {
       const resource = new Resource({
         name: 'Lab Room',
         description: 'Testing capacity constraints',
-        category: 'other',
+        category: 'laboratory',
         capacity: badCapacity,
       });
 
