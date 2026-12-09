@@ -2,7 +2,7 @@
 
 **Smart College Resource Reservation and Approval Management System** — A full-stack MERN application for managing shared college resources (meeting rooms, conference rooms, study rooms for placement training, laboratories, seminar halls, auditoriums, classrooms, equipment, and multipurpose spaces), checking availability, submitting one-hour booking requests, and coordinating administrator approvals.
 
-> **Current Development Status:** **Phases 1, 2, and 3 Complete (Verified)** — Monorepo setup, React + Vite plain-CSS placeholder frontend (lint & build verified), validated environment configuration, MongoDB connection, `User`/`Resource`/`Booking` Mongoose models, centralized error handling, database-aware `GET /api/health`, idempotent 15-resource seeder, Phase 3 authentication & role-based authorization APIs (`/api/auth/register`, `/api/auth/login`, `/api/auth/me`, `protect`, `authorizeRoles`, `seedAdmin.js`), and **69 passing automated backend tests across 11 suites** (`69 passed, 0 failed, 0 skipped`), plus **10 successful manual Postman tests** performed prior to the final review fixes. Phases 4–10 are **planned and not yet implemented**.
+> **Current Development Status:** **Phases 1, 2, 3, and 4 Complete (Verified)** — Monorepo setup, React + Vite plain-CSS placeholder frontend (lint & build verified), validated environment configuration, MongoDB connection, `User`/`Resource`/`Booking` Mongoose models, centralized error handling, database-aware `GET /api/health`, idempotent 15-resource seeder, Phase 3 authentication & RBAC APIs (`/api/auth/register`, `/api/auth/login`, `/api/auth/me`, `protect`, `authorizeRoles`, `seedAdmin.js`), Phase 4 admin user approval management APIs (`/api/admin/users`), **77 passing automated backend tests across 12 suites** (`77 passed, 0 failed, 0 skipped`, preserving all `69` prior tests), **8 passing manual Postman tests**, and MongoDB Compass verification. Phases 5–10 are **planned and not yet implemented**.
 
 ---
 
@@ -25,7 +25,7 @@ ReserveHub centralizes college resource scheduling and approval into a single ro
 
 ## Implemented vs. Planned Functionality
 
-### Implemented (Phases 1, 2, and 3)
+### Implemented (Phases 1, 2, 3, and 4)
 - **Monorepo & Frontend Scaffold (Phase 1):** React + Vite JavaScript frontend (`client/`) with React Router, Axios, Lucide React, plain CSS (`variables.css`, `global.css`, `LandingPage.css`), and a placeholder landing page on strict port `5173`. Verified clean `oxlint` (`0 warnings, 0 errors`) and `vite build`.
 - **Validated Environment Configuration (`server/config/env.js`):** Centralized `dotenv` loading and startup validation for `MONGO_URI` (required), `PORT` (`1–65535`, default `5000`), `NODE_ENV` (default `development`), `CLIENT_URL` (explicit valid HTTP/HTTPS origin required in `production`; defaults to `http://localhost:5173` in non-production; rejects wildcards, paths, queries, and credentials), `JWT_SECRET` (required, `>= 32` UTF-8 bytes in all environments), and `JWT_EXPIRES_IN` (defaults to `1d`; numeric strings converted to seconds).
 - **MongoDB Connection & Startup Flow (`server/config/db.js`, `server/server.js`):** Async Mongoose connection with credential-sanitized error propagation; Express starts listening only after MongoDB connects and exits non-zero on startup failure.
@@ -39,17 +39,22 @@ ReserveHub centralizes college resource scheduling and approval into a single ro
   - **Current User (`GET /api/auth/me`):** Protected by Bearer JWT middleware returning sanitized user details (`200`) without `password` or internal fields.
   - **Middleware (`server/middleware/authMiddleware.js`):** `protect` (case-insensitive `Bearer` scheme, `HS256` verification, mandatory valid `exp` claim, live MongoDB user lookup, `approvalStatus === 'approved'` enforcement) and `authorizeRoles(...roles)` (verifies `req.user`, `approvalStatus === 'approved'`, and database `role` in `['club_head', 'faculty', 'admin']`).
   - **Initial Admin Provisioning (`server/scripts/seedAdmin.js`):** Idempotent CLI script (`npm run seed:admin`) reading `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` from environment variables; refuses to promote non-admins or reactivate non-approved admins.
+- **Admin User Approval Management (Phase 4 — `/api/admin/users`):**
+  - **Admin-Only Access:** All endpoints require `protect` + `authorizeRoles('admin')`; administrator accounts are excluded from list queries and blocked (`403`) from detail/approval endpoints.
+  - **Endpoints:** `GET /api/admin/users` (optional `approvalStatus` and `role` filters), `GET /api/admin/users/:id`, `PATCH /api/admin/users/:id/approve`, and `PATCH /api/admin/users/:id/reject` (optional `rejectionReason`).
+  - **Atomic Transitions & Auditing:** Uses atomic conditional `findOneAndUpdate` (`approvalStatus: 'pending'`) to prevent concurrent approve/reject races (`409 Conflict` on repeated, invalid, or losing concurrent transitions), recording `reviewedBy` (admin ID string) and `reviewedAt`.
+  - **Strict Validation:** Rejects invalid `ObjectId` params, invalid/unexpected query params, and unexpected body fields (`400 Bad Request`).
 - **Centralized Error Handling (`server/utils/AppError.js`, `server/middleware/errorMiddleware.js`):** `notFound` (`404`) and `errorHandler` handling `AppError`, Mongoose `ValidationError` (`400`), `CastError` (`400`), MongoDB duplicate key `11000` (`409`), malformed JSON (`400`), and safe unexpected `500` responses with credential-redacted server logs.
 - **Database-Aware Health API (`GET /api/health`):** Reports `200` (`ok`) when MongoDB is connected or `503` (`degraded`) when disconnected, including `success`, `status`, `message`, `database`, `uptime`, and `timestamp`.
 - **Idempotent Resource Seed Script (`server/scripts/seed.js`):** Non-destructive seeding of **15 sample resources** (`14` active across all 9 categories including study rooms for placement training, and `1` inactive `Maintenance Room`) via `npm run seed`, verified idempotent (`0 inserted, 15 skipped`).
-- **Automated Backend Test Suite (`server/tests/`):** **69 tests across 11 suites** (`69 passed, 0 failed, 0 skipped`) using `node:test`, `node:assert/strict`, native `fetch`, and an isolated `reservehub_test` database.
+- **Automated Backend Test Suite (`server/tests/`):** **77 tests across 12 suites** (`77 passed, 0 failed, 0 skipped`) using `node:test`, `node:assert/strict`, native `fetch`, and an isolated `reservehub_test` database.
 - **CodeZero Reviews & Verification:**
   - Activity 1 ([docs/code0-experience.md](file:///c:/Users/manas/OneDrive/Desktop/reservehub/docs/code0-experience.md), [docs/evidence/activity-01-review.md](file:///c:/Users/manas/OneDrive/Desktop/reservehub/docs/evidence/activity-01-review.md)): Implemented hardening for `H3`, `M7`, and `M8`.
   - Activity 2 ([docs/activity-02-review.md](file:///c:/Users/manas/OneDrive/Desktop/reservehub/docs/activity-02-review.md)): Applied accepted fix `M4` in `Resource.js`.
   - Activity 3 ([docs/evidence/activity-03-review.md](file:///c:/Users/manas/OneDrive/Desktop/reservehub/docs/evidence/activity-03-review.md)): Conditional-pass Phase 3 review, supplementary verification of uninspected files, and 3 targeted fixes in `authMiddleware.js`.
+  - Activity 4 ([docs/evidence/activity-04-review.md](file:///c:/Users/manas/OneDrive/Desktop/reservehub/docs/evidence/activity-04-review.md)): Phase 4 focused CodeZero review (`F1`–`F3`); all three findings verified as already implemented or false positives with zero active defects found.
 
-### Planned Roadmap (Phases 4–10 — Not Yet Implemented)
-- **Phase 4:** Admin account verification and user management (reviewing `pending` accounts with fictional institutional verification records, `approved`/`rejected` transitions).
+### Planned Roadmap (Phases 5–10 — Not Yet Implemented)
 - **Phase 5:** Resource management and availability (admin CRUD, active/inactive status, one-hour slot availability fetched from backend).
 - **Phase 6:** Booking management, admin approval and double-booking prevention (direct `pending` request submission with required `purpose`, `approved` slots blocking conflicts while `pending` requests do not reserve resources, concurrency-safe conflict prevention on admin approval, self-cancellation).
 - **Phase 7:** Frontend development (React + Plain CSS pages for auth, dashboards, resource browsing, booking requests, and admin approvals).
@@ -75,7 +80,7 @@ ReserveHub centralizes college resource scheduling and approval into a single ro
 
 ## Project Structure
 
-> **Note:** Empty directories listed below (`components/`, `context/`, `layouts/`, `services/`, `utils/` on the client; `routes/` other than `authRoutes.js`, plus future resource/booking files in `controllers/`, `services/`, `validators/`) are planned placeholders for upcoming phases. Because Git does not track empty directories, empty folders may not appear in a fresh Git clone until files are added to them.
+> **Note:** Empty directories listed below (`components/`, `context/`, `layouts/`, `services/`, `utils/` on the client; future resource/booking files in `controllers/`, `routes/`, `services/`, `validators/`) are planned placeholders for upcoming phases. Because Git does not track empty directories, empty folders may not appear in a fresh Git clone until files are added to them.
 
 ```text
 reservehub/
@@ -105,7 +110,8 @@ reservehub/
 │   │   ├── db.js               # Mongoose connectDB() with error propagation
 │   │   └── env.js              # Centralized dotenv loading & env/JWT validation
 │   ├── controllers/
-│   │   └── authController.js   # Auth handlers (register, login, getMe)
+│   │   ├── adminUserController.js  # Admin user approval handlers
+│   │   └── authController.js       # Auth handlers (register, login, getMe)
 │   ├── middleware/
 │   │   ├── authMiddleware.js   # protect & authorizeRoles middleware
 │   │   └── errorMiddleware.js  # notFound (404) & centralized errorHandler
@@ -114,13 +120,16 @@ reservehub/
 │   │   ├── Resource.js         # Resource Mongoose schema & indexes
 │   │   └── User.js             # User Mongoose schema & indexes
 │   ├── routes/
+│   │   ├── adminUserRoutes.js  # /api/admin/users routes
 │   │   └── authRoutes.js       # /api/auth routes
 │   ├── scripts/
 │   │   ├── seed.js             # Idempotent 15-resource seeder
 │   │   └── seedAdmin.js        # Idempotent initial admin provisioning CLI
 │   ├── services/
+│   │   ├── adminUserService.js # Atomic user approval/rejection & formatting
 │   │   └── authService.js      # Auth business logic, hashing, HS256 JWT, sanitization
 │   ├── tests/                  # Automated backend tests (node:test)
+│   │   ├── admin.users.test.js
 │   │   ├── api.test.js
 │   │   ├── auth.login.test.js
 │   │   ├── auth.me.test.js
@@ -135,8 +144,9 @@ reservehub/
 │   ├── utils/
 │   │   └── AppError.js         # Operational error class
 │   ├── validators/
-│   │   └── authValidator.js    # Input validation for register & login
-│   ├── app.js                  # Express app setup (CORS, JSON, health, auth, errors)
+│   │   ├── adminUserValidator.js   # Admin user query, param & body validation
+│   │   └── authValidator.js        # Input validation for register & login
+│   ├── app.js                  # Express app setup (CORS, JSON, health, auth, admin, errors)
 │   ├── server.js               # HTTP server startup after DB connection
 │   ├── .env.example
 │   ├── package-lock.json
@@ -144,7 +154,8 @@ reservehub/
 ├── docs/
 │   ├── evidence/
 │   │   ├── activity-01-review.md
-│   │   └── activity-03-review.md
+│   │   ├── activity-03-review.md
+│   │   └── activity-04-review.md
 │   ├── activity-02-review.md   # Phase 2 CodeZero verification & Resource M4 fix
 │   ├── architecture.md         # Implemented architecture, schemas & planned workflows
 │   └── code0-experience.md     # Log of actual Code0 development activities
@@ -380,6 +391,19 @@ Authorization: Bearer <jwt>
 
 ---
 
+## Admin User Approval Management API Reference (Phase 4)
+
+All endpoints require `Authorization: Bearer <admin-jwt>` (`protect` + `authorizeRoles('admin')`) and manage only `faculty` and `club_head` accounts (`admin` accounts are excluded from listing and return `403 Forbidden` on detail/approval endpoints).
+
+| Method & Path | Purpose | Expected Status Codes |
+| --- | --- | --- |
+| `GET /api/admin/users` | List `faculty` and `club_head` accounts (optional `?approvalStatus=pending\|approved\|rejected` & `?role=faculty\|club_head`) | `200`, `400`, `401`, `403` |
+| `GET /api/admin/users/:id` | Retrieve individual `faculty` or `club_head` details | `200`, `400`, `401`, `403`, `404` |
+| `PATCH /api/admin/users/:id/approve` | Atomically approve a `pending` account (`reviewedBy`, `reviewedAt`) | `200`, `400`, `401`, `403`, `404`, `409` |
+| `PATCH /api/admin/users/:id/reject` | Atomically reject a `pending` account (optional `rejectionReason`, `1–500` chars) | `200`, `400`, `401`, `403`, `404`, `409` |
+
+---
+
 ## Automated & Manual Testing Summary
 
 From `server/` (with local MongoDB running on `127.0.0.1:27017`):
@@ -391,5 +415,6 @@ npm test
 
 - Uses `node --test --test-concurrency=1 tests/*.test.js` (`node:test`, `node:assert/strict`, native `fetch`).
 - Integration tests target a dedicated **`reservehub_test`** database and drop it before/after running, leaving the `reservehub` development database untouched.
-- **Latest Verified Automated Test Run:** **69 passed, 0 failed, 0 skipped** across **11 suites**.
-- **Manual API Verification:** **10 manual Postman tests** covering `/api/auth/register`, `/api/auth/login`, `/api/auth/me`, and error paths passed prior to the final Phase 3 review fixes in `authMiddleware.js`.
+- **Latest Verified Automated Test Run:** **77 passed, 0 failed, 0 skipped** across **12 suites** (all `69` Phase 1–3 tests preserved plus `8` Phase 4 tests in `admin.users.test.js`).
+- **Health Endpoint Check:** `GET /api/health` returned HTTP `200` (`status: "ok"`, `database: "connected"`).
+- **Manual Phase 4 Verification:** **8 manual Postman tests** and **MongoDB Compass** inspection passed—approved `faculty` accounts can log in, rejected `club_head` accounts cannot log in (`403`), and administrator accounts remain unchanged. *(Earlier, 10 manual Postman tests also verified Phase 3 endpoints prior to the final Phase 3 review fixes.)*
