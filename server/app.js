@@ -1,22 +1,42 @@
 import cors from 'cors';
 import express from 'express';
+import mongoose from 'mongoose';
+import env from './config/env.js';
+import { errorHandler, notFound } from './middleware/errorMiddleware.js';
 
 const app = express();
 
-const clientUrl = process.env.CLIENT_URL || 'http://localhost:5173';
+const DB_STATES = {
+  0: 'disconnected',
+  1: 'connected',
+  2: 'connecting',
+  3: 'disconnecting',
+};
 
 app.use(
   cors({
-    origin: clientUrl,
+    origin: env.clientUrl,
   }),
 );
 app.use(express.json());
 
 app.get('/api/health', (_req, res) => {
-  res.status(200).json({
-    success: true,
-    message: 'ReserveHub API is running',
+  const isDbConnected = mongoose.connection.readyState === 1;
+  const database = DB_STATES[mongoose.connection.readyState] || 'unknown';
+
+  res.status(isDbConnected ? 200 : 503).json({
+    success: isDbConnected,
+    status: isDbConnected ? 'ok' : 'degraded',
+    message: isDbConnected
+      ? 'ReserveHub API is running'
+      : 'ReserveHub API is unavailable: database not connected',
+    database,
+    uptime: Number(process.uptime().toFixed(2)),
+    timestamp: new Date().toISOString(),
   });
 });
+
+app.use(notFound);
+app.use(errorHandler);
 
 export default app;
