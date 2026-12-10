@@ -1,10 +1,10 @@
 # ReserveHub Architecture
 
-This document describes the architecture for **ReserveHub**, a **college resource reservation and approval management system**, covering the implemented Phases 1–5 foundation and the planned Phase 6–10 workflows.
+This document describes the architecture for **ReserveHub**, a **college resource reservation and approval management system**, covering the implemented Phases 1–6 foundation and the planned Phase 7–10 workflows.
 
 > **Implementation Scope:**
-> - **Implemented (Phases 1–5):** React + Vite plain-CSS landing shell (lint & build verified), centralized environment & JWT validation (`server/config/env.js`), Mongoose connection (`server/config/db.js`), server startup orchestration (`server/server.js`), Express app + `GET /api/health` (`server/app.js`), `User`/`Resource`/`Booking` models (`server/models/`), centralized error handling (`AppError`, `errorMiddleware`), idempotent 15-resource seeder (`server/scripts/seed.js`), initial admin CLI seeder (`server/scripts/seedAdmin.js`), Phase 3 authentication API (`/api/auth/register`, `/api/auth/login`, `/api/auth/me`), `protect` & `authorizeRoles` middleware (`server/middleware/authMiddleware.js`), Phase 4 admin user approval management API (`/api/admin/users`), Phase 5 resource management API (`/api/resources`), and **85 automated tests across 13 suites** (`server/tests/`).
-> - **Planned (Phases 6–10 — Not Yet Implemented):** Slot availability queries, booking request/approval endpoints, concurrency-safe double-booking prevention, `Asia/Kolkata` timezone validation, frontend feature pages, and production hardening (rate limiting and password-change token revocation).
+> - **Implemented (Phases 1–6):** React + Vite plain-CSS landing shell (lint & build verified), centralized environment & JWT validation (`server/config/env.js`), Mongoose connection (`server/config/db.js`), startup index initialization + server orchestration (`server/server.js`), Express app + `GET /api/health` (`server/app.js`), `User`/`Resource`/`Booking` models (`server/models/`), centralized error handling (`AppError`, `errorMiddleware`), idempotent 15-resource seeder (`server/scripts/seed.js`), initial admin CLI seeder (`server/scripts/seedAdmin.js`), Phase 3 authentication API (`/api/auth/register`, `/api/auth/login`, `/api/auth/me`), `protect` & `authorizeRoles` middleware (`server/middleware/authMiddleware.js`), Phase 4 admin user approval management API (`/api/admin/users`), Phase 5 resource management API (`/api/resources`), Phase 6 slot availability & booking management API (`/api/resources/:id/availability`, `/api/bookings`), **94 automated tests across 14 suites** (`server/tests/`), **16 live HTTP E2E scenarios** (`reservehub_e2e_verify`), and the first 2 manual Postman checks.
+> - **Planned (Phases 7–10 — Not Yet Implemented):** Frontend feature pages (React + Plain CSS), automatic past-booking `completed` transitions, notifications, and production hardening (rate limiting and password-change token revocation).
 
 ---
 
@@ -47,7 +47,8 @@ The backend uses Node.js and Express.js v5 with ES Modules (`"type": "module"`).
 2. **`config/db.js`**:
    - `connectDB()` connects via `mongoose.connect(env.mongoUri)`, logs the connected database name, masks any URI credentials in connection errors, logs the sanitized message, and **rethrows** errors so callers control cleanup and exit behavior.
 3. **`server.js`**:
-   - Imports `env`, `app`, and `connectDB`, awaits `connectDB()` inside `startServer()`, starts `app.listen(env.port)` only after MongoDB connects, and catches startup errors to exit with code `1`.
+   - Imports `env`, `app`, `connectDB`, `User`, `Resource`, and `Booking`.
+   - Inside `startServer()`, awaits `connectDB()`, explicitly awaits `Promise.all([User.init(), Resource.init(), Booking.init()])` so unique and partial unique MongoDB indexes exist before serving requests, starts `app.listen(env.port)` only after initialization succeeds, and catches startup/index errors to exit with code `1`.
 4. **`app.js`**:
    - Registers middleware in order:
      1. `cors({ origin: env.clientUrl })` (without cookie `credentials`, matching Bearer JWT auth)
@@ -55,9 +56,10 @@ The backend uses Node.js and Express.js v5 with ES Modules (`"type": "module"`).
      3. `GET /api/health`
      4. `app.use('/api/auth', authRoutes)`
      5. `app.use('/api/admin/users', adminUserRoutes)`
-     6. `app.use('/api/resources', resourceRoutes)`
-     7. `notFound` (`404`)
-     8. `errorHandler` (last)
+     6. `app.use('/api/resources', resourceRoutes)` (includes `GET /:id/availability`)
+     7. `app.use('/api/bookings', bookingRoutes)`
+     8. `notFound` (`404`)
+     9. `errorHandler` (last)
 
 ### Implemented Backend Layers (`server/`)
 
@@ -65,12 +67,15 @@ The backend uses Node.js and Express.js v5 with ES Modules (`"type": "module"`).
   - `authValidator.js`: `validateRegister` and `validateLogin` enforce plain-object payloads, strict `typeof === 'string'` type checks (blocking NoSQL operator objects), email format/normalization, password length (`8` chars min to `72` UTF-8 bytes max), explicit field allowlisting, public `admin` registration blocking (`403`), and rejection of client-supplied administrative fields (`403`).
   - `adminUserValidator.js`: `validateUserIdParam`, `validateListUsersQuery`, `validateApproveUser`, and `validateRejectUser` validate MongoDB `ObjectId` parameters, allowlisted query params (`approvalStatus`, `role` in `['faculty', 'club_head']`), optional `rejectionReason` (`1–500` chars), and strictly reject unexpected query or body fields (`400`).
   - `resourceValidator.js`: `validateResourceIdParam`, `validateListResourcesQuery`, `validateCreateResource`, `validateUpdateResource`, and `validateUpdateResourceStatus` enforce `ObjectId` format (`400`), allowlisted query/body keys (`400`), duplicate/array/object-shaped query rejection (`400`), non-admin `isActive` query restriction (`403`), integer `capacity >= 1`, `RESOURCE_CATEGORIES` enum values, and strict boolean `isActive` payloads (`400`).
+  - `bookingValidator.js`: `validateBookingIdParam`, `validateAvailabilityQuery`, `validateCreateBooking`, `validateListMyBookingsQuery`, `validateListAllBookingsQuery`, `validateReviewBooking`, and `validateCancelBooking` enforce `ObjectId` params (`400`), allowlisted query/body fields (`400`), duplicate/array/non-string query rejection (`400`), `YYYY-MM-DD` calendar validity, strict ISO-8601 offset timestamps, `Asia/Kolkata` 1-hour slot alignment (`08:00–20:00` IST) + future checks (`400`), trimmed `purpose` (`1–500` chars), and optional `adminNote` (`1–500` chars).
+- **`utils/slotTime.js`**: Provides `BOOKING_TIMEZONE` (`'Asia/Kolkata'`), `OPERATING_START_HOUR` (`8`), `OPERATING_END_HOUR` (`20`), `isValidCalendarDate`, `parseIstDateString`, `getIstDateString`, `parseStrictIsoTimestamp`, `validateIstOneHourSlot`, `getIstOperatingDayBounds`, and `buildDailySlots` (12 daily slots).
 - **`services/`**:
   - `authService.js`: Implements `registerUser`, `loginUser`, and `sanitizeUser`.
   - `adminUserService.js`: Implements `listManagedUsers`, `getManagedUserById`, `approveUserAccount`, `rejectUserAccount`, and `formatManagedUser` (returning `reviewedBy` as admin ID string only and excluding `password`).
   - `resourceService.js`: Implements `listResources`, `getResourceById`, `createResource`, `updateResource`, `updateResourceStatus`, and `formatResource`, scoping non-admin queries to `isActive: true` in MongoDB and executing atomic `findByIdAndUpdate` mutations with `runValidators: true`.
-- **`controllers/`**: `authController.js` (`register`, `login`, `getMe`), `adminUserController.js` (`getUsers`, `getUserById`, `approveUser`, `rejectUser`), and `resourceController.js` (`getResources`, `getResourceById`, `createResource`, `updateResource`, `updateResourceStatus`).
-- **`routes/`**: `authRoutes.js` (`/api/auth`), `adminUserRoutes.js` (`/api/admin/users`), and `resourceRoutes.js` (`/api/resources`).
+  - `bookingService.js`: Implements `getResourceAvailability`, `createBookingRequest`, `listMyBookings`, `listAllBookings`, `getBookingById`, `approveBooking`, `rejectBooking`, `cancelBooking`, and `formatBooking` (safely projecting `userId`/`resourceId`/`reviewedBy` without `password`), atomic `findOneAndUpdate` transitions, and `11000` -> `409` duplicate-key mapping.
+- **`controllers/`**: `authController.js` (`register`, `login`, `getMe`), `adminUserController.js` (`getUsers`, `getUserById`, `approveUser`, `rejectUser`), `resourceController.js` (`getResources`, `getResourceById`, `createResource`, `updateResource`, `updateResourceStatus`), and `bookingController.js` (`getResourceAvailability`, `createBooking`, `getMyBookings`, `getAllBookings`, `getBookingById`, `approveBooking`, `rejectBooking`, `cancelBooking`).
+- **`routes/`**: `authRoutes.js` (`/api/auth`), `adminUserRoutes.js` (`/api/admin/users`), `resourceRoutes.js` (`/api/resources`), and `bookingRoutes.js` (`/api/bookings`).
 - **`middleware/authMiddleware.js`**: Implements `protect` and `authorizeRoles(...roles)`.
 - **`middleware/errorMiddleware.js` & `utils/AppError.js`**: Implements `AppError`, `notFound`, and centralized `errorHandler`.
 - **`scripts/seed.js` & `scripts/seedAdmin.js`**: Idempotent resource seeding and CLI admin provisioning.
@@ -127,6 +132,28 @@ All `/api/resources` routes require `protect`:
    - `PATCH /api/resources/:id` rejects empty `{}` bodies and `isActive` (directing status changes to `PATCH /:id/status`) and runs atomic `findByIdAndUpdate` with `returnDocument: 'after'` and `runValidators: true`.
    - `PATCH /api/resources/:id/status` requires boolean `isActive` and performs atomic updates idempotently (redundant activation or deactivation returns `200 OK`).
 
+### Booking Management & Availability Flow *(Implemented in Phase 6)*
+
+All booking and availability endpoints require `protect`:
+
+1. **Timezone & Operating Hours (`server/utils/slotTime.js`):**
+   - Uses **`Asia/Kolkata`** (`UTC+05:30`) with fixed 1-hour aligned slots from **`08:00` to `20:00` IST** (`12` daily slots: `08:00 - 09:00` through `19:00 - 20:00`).
+   - Validates real calendar dates (rejecting impossible dates such as `2026-02-29`, `2026-02-30`, and `2026-04-31`) and strict ISO-8601 timestamps with explicit offsets, rejecting past dates or elapsed slots with `400 Bad Request`.
+2. **Slot Availability (`GET /api/resources/:id/availability?date=YYYY-MM-DD` — `admin`, `faculty`, `club_head`):**
+   - Non-admins receive `404 Resource not found` for missing or inactive resources; admins receive `404` if missing and `400 Resource is currently inactive` if inactive.
+   - Queries `Booking` for `status: 'approved'` overlapping the requested IST operating window. Only **`approved`** bookings set `isAvailable: false`; **`pending`** requests do **not** reserve slots. Elapsed slots on today's IST date have `isPast: true, isAvailable: false`.
+3. **Request Submission (`POST /api/bookings` — `faculty` and `club_head` only; `admin` -> `403`):**
+   - Enforces active resource (`404` if missing/inactive), `approved` conflict check (`409`), and forces `status: 'pending'` (rejecting client-supplied administrative fields with `400`).
+   - Multiple different users may submit `pending` requests for the same open slot, while duplicate `pending` requests by the same user for the same resource and slot are rejected with `409 Conflict` via both a service-level pre-check and the MongoDB partial unique index `{ userId: 1, resourceId: 1, startTime: 1 }` (`status: 'pending'`).
+4. **Viewing & Admin Approval/Rejection (`GET /api/bookings/my`, `GET /api/bookings`, `GET /api/bookings/:id`, `PATCH /api/bookings/:id/approve`, `PATCH /api/bookings/:id/reject`):**
+   - All populated user projections strictly omit `password`. Non-admins viewing another user's booking ID receive `403 Forbidden`.
+   - `approveBooking` verifies `status === 'pending'` (`409` otherwise), future `startTime` (`400` if past), `resource.isActive === true` (`409` if inactive), and no overlapping `approved` booking (`409`), then executes `Booking.findOneAndUpdate({ _id, status: 'pending' }, ...)` with duplicate-key `11000` caught from `{ resourceId: 1, startTime: 1 }` (`status: 'approved'`) as `409 Conflict`.
+   - `rejectBooking` atomically transitions `pending -> rejected`, storing `reviewedBy`, `reviewedAt`, and optional `adminNote`.
+5. **Owner-Only Cancellation (`PATCH /api/bookings/:id/cancel` — `faculty`, `club_head`, `admin`):**
+   - Restricted strictly to the booking owner (`booking.userId === req.user.id`; `403` otherwise, including admins attempting to cancel another user's booking).
+   - Permits cancelling future `pending` or `approved` bookings (`409` from `rejected`/`cancelled`/`completed`, `400` if already started/past). Cancelling an `approved` booking immediately frees the slot for availability queries and subsequent approvals.
+6. **Resource Deactivation Behavior:** Deactivating a resource (`PATCH /api/resources/:id/status`) preserves existing `pending` and `approved` bookings in MongoDB without cascading cancellations; however, `approveBooking` refuses to approve `pending` requests while the resource is inactive (`409`).
+
 ### Health API (`GET /api/health`) *(Implemented)*
 
 - Inspects `mongoose.connection.readyState`:
@@ -141,9 +168,9 @@ All `/api/resources` routes require `protect`:
   - `notFound`: Forwards unmatched routes (`404`) as `AppError` using `req.method` and `req.path` (without echoing query strings).
   - `errorHandler(err, req, res, next)`: Handles `res.headersSent` delegation, malformed JSON (`400`), Mongoose `ValidationError` (`400` with safe field errors), `CastError` (`400`), MongoDB duplicate-key `11000` (`409` with field names only), operational `AppError`, and unexpected `500` responses with credential-redacted server logs.
 
-### Planned Backend Layers *(Phase 6 — Not Yet Implemented)*
+### Planned Backend & Frontend Layers *(Phases 7–8 — Not Yet Implemented)*
 
-- Slot availability (`GET /api/resources/:id/availability`) and booking request/approval `routes/`, `controllers/`, `services/`, and `validators/` will be added in Phase 6.
+- Client feature views/services (`client/src/pages/`, `client/src/services/`, `client/src/context/`) and production-hardening middleware (rate limiting, password-change token revocation) belong to Phases 7–8.
 
 ---
 
@@ -175,15 +202,16 @@ All `/api/resources` routes require `protect`:
    - **Index:** Compound `{ category: 1, isActive: 1 }`.
 
 3. **`Booking` (`server/models/Booking.js`)**
+   - Exports named `BOOKING_STATUSES` constant alongside the default `Booking` model.
    - `userId`: `ObjectId` (`ref: 'User'`), required.
    - `resourceId`: `ObjectId` (`ref: 'Resource'`), required.
-   - `startTime`: `Date`, required *(historical dates allowed at schema level; future-slot rules belong to the Phase 6 service layer)*.
+   - `startTime`: `Date`, required *(historical dates allowed at schema level; future-slot rules enforced in Phase 6 `slotTime.js` and `bookingService.js`)*.
    - `endTime`: `Date`, required, validated strictly `> startTime`.
    - `purpose`: `String`, required, non-empty after `trim: true`, `maxlength: 500`.
-   - `status`: `String`, `enum: ['pending', 'approved', 'rejected', 'cancelled', 'completed']`, `default: 'pending'` *(only `'approved'` bookings should block conflicting time slots in Phase 6)*.
+   - `status`: `String`, `enum: ['pending', 'approved', 'rejected', 'cancelled', 'completed']`, `default: 'pending'` *(only `'approved'` bookings block conflicting time slots)*.
    - Optional review fields: `reviewedBy` (`ObjectId` ref `'User'`), `reviewedAt` (`Date`), `adminNote` (`String`, trimmed, `maxlength: 500`).
    - `timestamps: true`.
-   - **Indexes:** `{ resourceId: 1, status: 1, startTime: 1, endTime: 1 }` and `{ userId: 1, startTime: -1 }`.
+   - **Indexes:** `{ resourceId: 1, status: 1, startTime: 1, endTime: 1 }`, `{ userId: 1, startTime: -1 }`, partial unique `{ resourceId: 1, startTime: 1 }` (`partialFilterExpression: { status: 'approved' }`), and partial unique `{ userId: 1, resourceId: 1, startTime: 1 }` (`partialFilterExpression: { status: 'pending' }`).
 
 ### Database Seeding (`server/scripts/seed.js` & `server/scripts/seedAdmin.js`) *(Implemented)*
 
@@ -208,16 +236,19 @@ All `/api/resources` routes require `protect`:
   - `seedAdmin.test.js` (`4` tests): CLI admin provisioning, idempotency, refusal to promote/reactivate, and env credential validation.
   - `admin.users.test.js` (`8` tests): Admin-only RBAC, listing/filtering (`faculty`/`club_head`), admin exclusion, detail lookup, approve + post-approval login/`/api/auth/me`, reject (with/without `rejectionReason`) + blocked login, unexpected field rejection (`400`), `409` invalid/repeated transitions, and concurrent approve/reject atomicity (`200` + `409`).
   - `resources.test.js` (`8` tests): RBAC across `/api/resources`, active-only non-admin listing vs. admin active+inactive listing, `category` and admin-only `isActive` filtering (`403` for non-admins), duplicate/malformed query rejection (`400`), non-admin `404` on inactive `:id`, creation/update validation, idempotent `PATCH /:id/status`, and DB integrity after failed/unauthorized writes.
-- **Latest Verified Result:** **85 passed, 0 failed, 0 skipped** across **13 suites** (isolated `reservehub_test` DB, preserving all `77` prior tests).
+  - `bookings.test.js` (`8` tests): RBAC across availability & `/api/bookings`, 12 IST slots (`08:00–20:00`), pending non-blocking vs. approved blocking availability, inactive resource handling (`404`/`400`), calendar/slot/operating-hours/future-slot validation, multi-user pending allowed vs. concurrent same-user duplicate pending rejected (`409`, 1 in DB), owner/admin view scoping without passwords, atomic concurrent approvals (`200` + `409`, 1 approved in DB), inactive-resource/past-slot approval guards, and owner-only cancellation freeing slots.
+- **Latest Verified Result:** **94 passed, 0 failed, 0 skipped** across **14 suites** (isolated `reservehub_test` DB, preserving/updating all Phase 1–5 tests plus `1` DB index integration test in `db.integration.test.js` and `8` Phase 6 tests in `bookings.test.js`).
+- **Live HTTP E2E & MongoDB Verification (`reservehub_e2e_verify`):** **16/16 live HTTP scenarios passed** via native `fetch` against a running `node server.js` instance on isolated `reservehub_e2e_verify` (`bookings` records, UTC/IST timestamps, ObjectId refs, reviewer metadata, zero approved duplicates, and both partial unique indexes verified).
 - **Frontend Verification:** `oxlint` (`0 warnings, 0 errors`) and `vite build` (`dist/` production bundle) passed cleanly.
-- **Manual Verification:** **8 manual Postman test groups** and **MongoDB Compass** verification passed for Phase 5: local `reservehub.resources` contains `16` resources (`15` active, `1` inactive); `Placement Training Room` was created, updated, deactivated, and reactivated; `Maintenance Room` remains inactive; unauthorized creation was rejected (`403`); and the `{ category: 1, isActive: 1 }` compound index remains intact. *(Earlier, 8 manual Postman checks verified Phase 4 and 10 manual Postman checks verified Phase 3 endpoints.)*
+- **Manual Verification:** First **2 manual Postman checks** (resource availability and faculty booking creation) passed during Phase 6 manual walkthroughs. *(Earlier, 8 manual Postman groups + Compass verified Phase 5, 8 manual Postman checks + Compass verified Phase 4, and 10 manual Postman checks verified Phase 3 endpoints.)*
 
 ### Known Limitations & Deferred Production Hardening
 
+- **Cross-Collection Concurrency Window (Standalone MongoDB):** Standalone local MongoDB does not support multi-document replica-set transactions, leaving a narrow race window between verifying `resource.isActive` in `resources` and updating `Booking` in `bookings` if a resource is deactivated concurrently during booking approval.
+- **Automatic Booking Completion (Deferred):** Automatic background transitions of elapsed `approved` bookings to `completed` (cron/scheduled jobs) and notifications are deferred.
 - **Rate Limiting (Deferred):** Brute-force rate limiting on `/api/auth/login` and `/api/auth/register` is deferred to Phase 8 / production hardening.
 - **Password-Change Token Revocation (Deferred):** JWT invalidation upon password change (`passwordChangedAt` / `tokenVersion`) is deferred to production hardening.
 - **Local MongoDB Prerequisite:** Integration tests require MongoDB running on `127.0.0.1:27017` and temporarily create/drop `reservehub_test`.
-- **Pending Domain APIs:** Resource slot availability (`GET /api/resources/:id/availability`) and booking overlap/double-booking prevention in `Asia/Kolkata` (Phase 6) are not yet implemented.
 
 ---
 
@@ -228,6 +259,7 @@ All `/api/resources` routes require `protect`:
 - **Activity 3 ([docs/evidence/activity-03-review.md](file:///c:/Users/manas/OneDrive/Desktop/reservehub/docs/evidence/activity-03-review.md)):** Phase 3 conditional-pass review (no Critical/High findings); implemented 3 targeted fixes in `authMiddleware.js` (`authorizeRoles` `approvalStatus` check, mandatory JWT `exp` claim validation, case-insensitive `Bearer` scheme) alongside Antigravity supplementary verification of previously uninspected Phase 3 files.
 - **Activity 4 ([docs/evidence/activity-04-review.md](file:///c:/Users/manas/OneDrive/Desktop/reservehub/docs/evidence/activity-04-review.md)):** Phase 4 review; initial broad review stopped incomplete with repetitive output after ~50,000 tokens (`6m 15s`), while a subsequent focused review reported `F1`–`F3` (all verified by Antigravity as already implemented or false positives, requiring no code changes).
 - **Activity 5 ([docs/reviews/activity-05-review.md](file:///c:/Users/manas/OneDrive/Desktop/reservehub/docs/reviews/activity-05-review.md)):** Phase 5 CodeZero review (`0` Critical, `0` High, `0` Medium, `2` Low); `L1` (duplicate resource names allowed) retained by design and `L2` (`AppError` status calculation) deferred; zero source code fixes required.
+- **Activity 6 ([docs/reviews/activity-06-review.md](file:///c:/Users/manas/OneDrive/Desktop/reservehub/docs/reviews/activity-06-review.md)):** Phase 6 CodeZero review (`11` findings: `7` false positives, `2` intentional design decisions, `2` confirmed defects `F5` and `F6`); added `{ userId: 1, resourceId: 1, startTime: 1 }` partial unique pending index (`Booking.js` + `11000` -> `409` in `bookingService.js`) and explicit `Promise.all([User.init(), Resource.init(), Booking.init()])` startup initialization (`server.js`).
 
 ---
 
@@ -241,27 +273,26 @@ All `/api/resources` routes require `protect`:
 | Login & view `/api/auth/me` *(Implemented)* | Yes (approved only) | Yes (approved only) | Yes |
 | Approve / reject user registrations *(Implemented)* | No | No | Yes |
 | Browse active resources *(Implemented)* | Yes | Yes | Yes |
-| Check slot availability *(Planned)* | Yes | Yes | Yes |
-| Submit booking requests (with required `purpose`) *(Planned)* | Yes (direct to `admin`) | Yes (direct to `admin`) | Yes |
-| View own booking history & cancel own bookings *(Planned)* | Yes | Yes | Yes |
+| Check slot availability *(Implemented)* | Yes | Yes | Yes |
+| Submit booking requests (with required `purpose`) *(Implemented)* | Yes (direct to `admin`) | Yes (direct to `admin`) | No (`403`) |
+| View own booking history & cancel own bookings *(Implemented)* | Yes | Yes | Yes |
 | Create / update / activate / deactivate resources *(Implemented)* | No | No | Yes |
-| View all booking requests & approve / reject them *(Planned)* | No | No | Yes |
-| Cancel other users' bookings *(Planned)* | No | No | No |
+| View all booking requests & approve / reject them *(Implemented)* | No | No | Yes |
+| Cancel other users' bookings *(Blocked by Design — `403`)* | No | No | No |
 
-### One-Hour Slot Request & Single-Level Approval Workflow *(Planned — Phase 6)*
+### One-Hour Slot Request & Single-Level Approval Workflow *(Implemented — Phase 6)*
 
-1. **Timezone Standard:** All booking dates, fixed one-hour slots, and past-slot validations will consistently use **`Asia/Kolkata`**.
-2. **Resource & Availability Check:** An approved `faculty` or `club_head` selects an active resource and target date. The frontend fetches slot availability from the backend (`GET /api/resources/:id/availability?date=YYYY-MM-DD`). Only **`approved`** bookings block time slots; **`pending`** requests do **not** reserve resources.
-3. **Request Submission:** Requester selects an open one-hour slot (`startTime` / `endTime`), provides a required `purpose`, and submits a booking request directly to the `admin` (no multi-level approval). The request is stored with `status: 'pending'`.
-4. **Admin Review & Concurrency-Safe Conflict Prevention:** The `admin` reviews `pending` requests and marks them `approved` or `rejected`. Before approving, the service enforces `Asia/Kolkata` future-slot rules and concurrency-safe conflict checking against overlapping `approved` bookings so concurrent conflicting approvals are rejected with **HTTP `409 Conflict`**.
-5. **Availability Refresh & Self-Cancellation:** Updated slot availability is returned whenever clients fetch or refresh availability. Users (including admins acting on their own bookings) can cancel only their own bookings (`status: 'cancelled'`), freeing an approved slot for future availability queries.
+1. **Timezone & Operating Hours:** All booking dates, fixed one-hour slots (`08:00–20:00` IST, `12` daily slots), and past-slot validations use **`Asia/Kolkata`** (`UTC+05:30`).
+2. **Resource & Availability Check:** Approved users fetch daily slot availability (`GET /api/resources/:id/availability?date=YYYY-MM-DD`). Only **`approved`** bookings set `isAvailable: false`; **`pending`** requests do **not** reserve resources.
+3. **Request Submission:** Approved `faculty` or `club_head` selects an open future 1-hour slot, provides a required `purpose`, and submits `POST /api/bookings` directly to the `admin` (stored as `status: 'pending'`). Duplicate pending requests from the same user are blocked (`409`) by service and DB partial unique index guards.
+4. **Admin Review & Concurrency-Safe Conflict Prevention:** The `admin` atomically marks `pending` requests `approved` or `rejected`. Before approving, `bookingService` verifies future slot, `resource.isActive === true`, and no overlapping `approved` booking; the partial unique index `{ resourceId: 1, startTime: 1 }` (`status: 'approved'`) rejects concurrent conflicting approvals with **HTTP `409 Conflict`**.
+5. **Availability Refresh & Self-Cancellation:** Updated slot availability reflects live database state whenever clients fetch availability. Booking owners (`faculty`, `club_head`, or `admin` for their own bookings) can cancel future `pending` or `approved` bookings (`status: 'cancelled'`), immediately freeing an approved slot.
 
 ---
 
 ## 8. Development Roadmap
 
-- **Phases 1, 2, 3, 4, and 5 (Complete & Verified):** Foundation, environment/DB setup, revised models, centralized error handling, 15-resource & admin seeders, authentication & RBAC APIs, admin user approval management APIs, resource management APIs, and 85 passing backend tests.
-- **Phase 6:** Booking management, slot availability, admin approval and double-booking prevention
+- **Phases 1, 2, 3, 4, 5, and 6 (Complete & Verified):** Foundation, environment/DB setup, revised models, centralized error handling, 15-resource & admin seeders, authentication & RBAC APIs, admin user approval management APIs, resource management APIs, booking & slot availability APIs, and 94 passing backend tests + 16 live E2E HTTP checks.
 - **Phase 7:** Frontend development
 - **Phase 8:** Integration, security and testing
 - **Phase 9:** Deployment

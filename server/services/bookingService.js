@@ -1,0 +1,418 @@
+import Booking from '../models/Booking.js';
+import Resource from '../models/Resource.js';
+import AppError from '../utils/AppError.js';
+import {
+  BOOKING_TIMEZONE,
+  buildDailySlots,
+  getIstOperatingDayBounds,
+} from '../utils/slotTime.js';
+
+const BOOKING_POPULATE = [
+  {
+    path: 'userId',
+    select: 'name email role institutionalId department clubName',
+  },
+  {
+    path: 'resourceId',
+    select: 'name category capacity isActive',
+  },
+  {
+    path: 'reviewedBy',
+    select: 'name email role',
+  },
+];
+
+const isPopulatedDocument = (value) =>
+  Boolean(value) && typeof value === 'object' && Object.hasOwn(value, '_id');
+
+const formatSafeUser = (user) => ({
+  id: user._id.toString(),
+  name: user.name,
+  email: user.email,
+  role: user.role,
+  ...(user.institutionalId ? { institutionalId: user.institutionalId } : {}),
+  ...(user.department ? { department: user.department } : {}),
+  ...(user.clubName ? { clubName: user.clubName } : {}),
+});
+
+const formatSafeResource = (resource) => ({
+  id: resource._id.toString(),
+  name: resource.name,
+  category: resource.category,
+  capacity: resource.capacity,
+  isActive: resource.isActive,
+});
+
+const formatSafeReviewer = (reviewer) => ({
+  id: reviewer._id.toString(),
+  name: reviewer.name,
+  email: reviewer.email,
+  role: reviewer.role,
+});
+
+export const formatBooking = (booking) => {
+  const userId = isPopulatedDocument(booking.userId)
+    ? booking.userId._id.toString()
+    : booking.userId.toString();
+  const resourceId = isPopulatedDocument(booking.resourceId)
+    ? booking.resourceId._id.toString()
+    : booking.resourceId.toString();
+  const reviewedBy = booking.reviewedBy
+    ? isPopulatedDocument(booking.reviewedBy)
+      ? booking.reviewedBy._id.toString()
+      : booking.reviewedBy.toString()
+    : undefined;
+
+  return {
+    id: booking._id.toString(),
+    userId,
+    ...(isPopulatedDocument(booking.userId) ? { user: formatSafeUser(booking.userId) } : {}),
+    resourceId,
+    ...(isPopulatedDocument(booking.resourceId)
+      ? { resource: formatSafeResource(booking.resourceId) }
+      : {}),
+    startTime: booking.startTime,
+    endTime: booking.endTime,
+    purpose: booking.purpose,
+    status: booking.status,
+    ...(reviewedBy ? { reviewedBy } : {}),
+    ...(isPopulatedDocument(booking.reviewedBy)
+      ? { reviewer: formatSafeReviewer(booking.reviewedBy) }
+      : {}),
+    ...(booking.reviewedAt ? { reviewedAt: booking.reviewedAt } : {}),
+    ...(booking.adminNote ? { adminNote: booking.adminNote } : {}),
+    createdAt: booking.createdAt,
+    updatedAt: booking.updatedAt,
+  };
+};
+
+const throwNonPendingTransitionConflict = (currentStatus, action) => {
+  if (currentStatus === 'approved') {
+    throw new AppError(
+      action === 'approve'
+        ? 'Booking is already approved'
+        : 'Approved bookings cannot be rejected',
+      409,
+    );
+  }
+  if (currentStatus === 'rejected') {
+    throw new AppError(
+      action === 'reject'
+        ? 'Booking is already rejected'
+        : 'Rejected bookings cannot be approved',
+      409,
+    );
+  }
+  if (currentStatus === 'cancelled') {
+    throw new AppError('Cancelled bookings cannot be reviewed', 409);
+  }
+  if (currentStatus === 'completed') {
+    throw new AppError('Completed bookings cannot be reviewed', 409);
+  }
+  throw new AppError('Booking status transition is not permitted', 409);
+};
+
+export const getResourceAvailability = async ({ resourceId, date, isAdmin = false }) => {
+  const resource = isAdmin
+    ? await Resource.findById(resourceId).lean()
+    : await Resource.findOne({ _id: resourceId, isActive: true }).lean();
+
+  if (!resource) {
+    throw new AppError('Resource not found', 404);
+  }
+
+  if (isAdmin && !resource.isActive) {
+    throw new AppError('Resource is currently inactive', 400);
+  }
+
+  const { dayStart, dayEnd } = getIstOperatingDayBounds(date);
+  const approvedBookings = await Booking.find({
+    resourceId,
+    status: 'approved',
+    startTime: { $lt: dayEnd },
+    endTime: { $gt: dayStart },
+  })
+    .select('startTime endTime')
+    .lean();
+
+  return {
+    resource: formatSafeResource(resource),
+    date,
+    timezone: BOOKING_TIMEZONE,
+    slots: buildDailySlots(date, approvedBookings, new Date()),
+  };
+};
+
+export const createBookingRequest = async ({
+  userId,
+  resourceId,
+  startTime,
+  endTime,
+  purpose,
+}) => {
+  const resource = await Resource.findOne({ _id: resourceId, isActive: true })
+    .select('_id')
+    .lean();
+
+  if (!resource) {
+    throw new AppError('Resource not found', 404);
+  }
+
+  const existingApproved = await Booking.findOne({
+    resourceId,
+    status: 'approved',
+    startTime: { $lt: endTime },
+    endTime: { $gt: startTime },
+  })
+    .select('_id')
+    .lean();
+
+  if (existingApproved) {
+    throw new AppError('This time slot is already booked by an approved reservation', 409);
+  }
+
+  // Service-level guard against duplicate pending requests; database partial unique index enforces concurrency.
+  const existingPending = await Booking.findOne({
+    userId,
+    resourceId,
+    status: 'pending',
+    startTime,
+    endTime,
+  })
+    .select('_id')
+    .lean();
+
+  if (existingPending) {
+    throw new AppError(
+      'You already have a pending booking request for this resource and time slot',
+      409,
+    );
+  }
+
+  let created;
+  try {
+    created = await Booking.create({
+      userId,
+      resourceId,
+      startTime,
+      endTime,
+      purpose,
+      status: 'pending',
+    });
+  } catch (error) {
+    if ((error?.code ?? error?.cause?.code) === 11000) {
+      throw new AppError(
+        'You already have a pending booking request for this resource and time slot',
+        409,
+      );
+    }
+    throw error;
+  }
+
+  const populated = await Booking.findById(created._id).populate(BOOKING_POPULATE).lean();
+  return formatBooking(populated);
+};
+
+export const listMyBookings = async ({ userId, filters = {} }) => {
+  const query = {
+    userId,
+    ...(filters.status ? { status: filters.status } : {}),
+  };
+
+  const bookings = await Booking.find(query)
+    .sort({ startTime: -1, createdAt: -1 })
+    .populate(BOOKING_POPULATE)
+    .lean();
+
+  return bookings.map(formatBooking);
+};
+
+export const listAllBookings = async ({ filters = {} } = {}) => {
+  const query = {
+    ...(filters.status ? { status: filters.status } : {}),
+    ...(filters.resourceId ? { resourceId: filters.resourceId } : {}),
+    ...(filters.userId ? { userId: filters.userId } : {}),
+  };
+
+  const bookings = await Booking.find(query)
+    .sort({ createdAt: -1 })
+    .populate(BOOKING_POPULATE)
+    .lean();
+
+  return bookings.map(formatBooking);
+};
+
+export const getBookingById = async ({ bookingId, requesterId, isAdmin = false }) => {
+  const booking = await Booking.findById(bookingId).populate(BOOKING_POPULATE).lean();
+  if (!booking) {
+    throw new AppError('Booking not found', 404);
+  }
+
+  const ownerId = isPopulatedDocument(booking.userId)
+    ? booking.userId._id.toString()
+    : booking.userId.toString();
+
+  if (!isAdmin && ownerId !== requesterId) {
+    throw new AppError('You do not have permission to view this booking', 403);
+  }
+
+  return formatBooking(booking);
+};
+
+export const approveBooking = async ({ bookingId, adminId, adminNote }) => {
+  const existing = await Booking.findById(bookingId).lean();
+  if (!existing) {
+    throw new AppError('Booking not found', 404);
+  }
+
+  if (existing.status !== 'pending') {
+    throwNonPendingTransitionConflict(existing.status, 'approve');
+  }
+
+  if (new Date(existing.startTime).getTime() <= Date.now()) {
+    throw new AppError('Cannot approve a booking for a past time slot', 400);
+  }
+
+  const resource = await Resource.findById(existing.resourceId).select('isActive').lean();
+  if (!resource) {
+    throw new AppError('Resource not found', 404);
+  }
+  if (!resource.isActive) {
+    throw new AppError('Cannot approve booking for an inactive resource', 409);
+  }
+
+  const overlappingApproved = await Booking.findOne({
+    _id: { $ne: bookingId },
+    resourceId: existing.resourceId,
+    status: 'approved',
+    startTime: { $lt: existing.endTime },
+    endTime: { $gt: existing.startTime },
+  })
+    .select('_id')
+    .lean();
+
+  if (overlappingApproved) {
+    throw new AppError('This time slot is already booked by an approved reservation', 409);
+  }
+
+  let updated;
+  try {
+    updated = await Booking.findOneAndUpdate(
+      { _id: bookingId, status: 'pending' },
+      {
+        $set: {
+          status: 'approved',
+          reviewedBy: adminId,
+          reviewedAt: new Date(),
+          ...(adminNote ? { adminNote } : {}),
+        },
+      },
+      { returnDocument: 'after', runValidators: true },
+    )
+      .populate(BOOKING_POPULATE)
+      .lean();
+  } catch (error) {
+    if ((error?.code ?? error?.cause?.code) === 11000) {
+      throw new AppError('This time slot is already booked by an approved reservation', 409);
+    }
+    throw error;
+  }
+
+  if (updated) {
+    return formatBooking(updated);
+  }
+
+  const latest = await Booking.findById(bookingId).select('status').lean();
+  if (!latest) {
+    throw new AppError('Booking not found', 404);
+  }
+  return throwNonPendingTransitionConflict(latest.status, 'approve');
+};
+
+export const rejectBooking = async ({ bookingId, adminId, adminNote }) => {
+  const updated = await Booking.findOneAndUpdate(
+    { _id: bookingId, status: 'pending' },
+    {
+      $set: {
+        status: 'rejected',
+        reviewedBy: adminId,
+        reviewedAt: new Date(),
+        ...(adminNote ? { adminNote } : {}),
+      },
+    },
+    { returnDocument: 'after', runValidators: true },
+  )
+    .populate(BOOKING_POPULATE)
+    .lean();
+
+  if (updated) {
+    return formatBooking(updated);
+  }
+
+  const existing = await Booking.findById(bookingId).select('status').lean();
+  if (!existing) {
+    throw new AppError('Booking not found', 404);
+  }
+  return throwNonPendingTransitionConflict(existing.status, 'reject');
+};
+
+export const cancelBooking = async ({ bookingId, requesterId }) => {
+  const existing = await Booking.findById(bookingId)
+    .select('userId status startTime')
+    .lean();
+
+  if (!existing) {
+    throw new AppError('Booking not found', 404);
+  }
+
+  if (existing.userId.toString() !== requesterId) {
+    throw new AppError('You can only cancel your own bookings', 403);
+  }
+
+  if (existing.status !== 'pending' && existing.status !== 'approved') {
+    throw new AppError(
+      `Booking with status '${existing.status}' cannot be cancelled`,
+      409,
+    );
+  }
+
+  const now = new Date();
+  if (new Date(existing.startTime).getTime() <= now.getTime()) {
+    throw new AppError('Cannot cancel a booking that has already started or passed', 400);
+  }
+
+  const updated = await Booking.findOneAndUpdate(
+    {
+      _id: bookingId,
+      userId: requesterId,
+      status: { $in: ['pending', 'approved'] },
+      startTime: { $gt: now },
+    },
+    {
+      $set: {
+        status: 'cancelled',
+      },
+    },
+    { returnDocument: 'after', runValidators: true },
+  )
+    .populate(BOOKING_POPULATE)
+    .lean();
+
+  if (updated) {
+    return formatBooking(updated);
+  }
+
+  const latest = await Booking.findById(bookingId)
+    .select('status startTime')
+    .lean();
+  if (!latest) {
+    throw new AppError('Booking not found', 404);
+  }
+  if (latest.status !== 'pending' && latest.status !== 'approved') {
+    throw new AppError(
+      `Booking with status '${latest.status}' cannot be cancelled`,
+      409,
+    );
+  }
+  throw new AppError('Cannot cancel a booking that has already started or passed', 400);
+};

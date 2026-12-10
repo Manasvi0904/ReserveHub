@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 
-const BOOKING_STATUSES = [
+export const BOOKING_STATUSES = [
   'pending',
   'approved',
   'rejected',
@@ -75,6 +75,20 @@ const bookingSchema = new mongoose.Schema(
 
 bookingSchema.index({ resourceId: 1, status: 1, startTime: 1, endTime: 1 });
 bookingSchema.index({ userId: 1, startTime: -1 });
+bookingSchema.index(
+  { resourceId: 1, startTime: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { status: 'approved' },
+  },
+);
+bookingSchema.index(
+  { userId: 1, resourceId: 1, startTime: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { status: 'pending' },
+  },
+);
 
 const Booking = mongoose.model('Booking', bookingSchema);
 

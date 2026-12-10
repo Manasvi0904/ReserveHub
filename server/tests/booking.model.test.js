@@ -221,6 +221,20 @@ describe('Booking model schema validation', () => {
     assert.deepEqual(Booking.schema.indexes(), [
       [{ resourceId: 1, status: 1, startTime: 1, endTime: 1 }, {}],
       [{ userId: 1, startTime: -1 }, {}],
+      [
+        { resourceId: 1, startTime: 1 },
+        {
+          unique: true,
+          partialFilterExpression: { status: 'approved' },
+        },
+      ],
+      [
+        { userId: 1, resourceId: 1, startTime: 1 },
+        {
+          unique: true,
+          partialFilterExpression: { status: 'pending' },
+        },
+      ],
     ]);
   });
 });

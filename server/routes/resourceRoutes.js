@@ -1,4 +1,5 @@
 import express from 'express';
+import { getResourceAvailability } from '../controllers/bookingController.js';
 import {
   createResource,
   getResourceById,
@@ -7,6 +8,7 @@ import {
   updateResourceStatus,
 } from '../controllers/resourceController.js';
 import { authorizeRoles, protect } from '../middleware/authMiddleware.js';
+import { validateAvailabilityQuery } from '../validators/bookingValidator.js';
 import {
   validateCreateResource,
   validateListResourcesQuery,
@@ -24,6 +26,13 @@ router.get(
   authorizeRoles('admin', 'faculty', 'club_head'),
   validateListResourcesQuery,
   getResources,
+);
+router.get(
+  '/:id/availability',
+  authorizeRoles('admin', 'faculty', 'club_head'),
+  validateResourceIdParam,
+  validateAvailabilityQuery,
+  getResourceAvailability,
 );
 router.get(
   '/:id',

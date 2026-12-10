@@ -171,6 +171,119 @@ describe('MongoDB integration on isolated test database', () => {
       bookingIndexes.some((idx) => idx.key?.userId === 1 && idx.key?.startTime === -1),
       'Expected booking history index on bookings collection',
     );
+    assert.ok(
+      bookingIndexes.some(
+        (idx) =>
+          idx.key?.resourceId === 1 &&
+          idx.key?.startTime === 1 &&
+          idx.unique === true &&
+          idx.partialFilterExpression?.status === 'approved',
+      ),
+      'Expected partial unique index for approved bookings on bookings collection',
+    );
+    assert.ok(
+      bookingIndexes.some(
+        (idx) =>
+          idx.key?.userId === 1 &&
+          idx.key?.resourceId === 1 &&
+          idx.key?.startTime === 1 &&
+          idx.unique === true &&
+          idx.partialFilterExpression?.status === 'pending',
+      ),
+      'Expected partial unique index for pending bookings on bookings collection',
+    );
+  });
+
+  it('rejects duplicate approved and duplicate same-user pending bookings with code 11000', async () => {
+    const [firstUser, secondUser, resource] = await Promise.all([
+      User.create({
+        name: 'Faculty One',
+        email: 'faculty1@college.edu',
+        password: SYNTHETIC_HASH,
+        role: 'faculty',
+        institutionalId: 'FAC-801',
+        department: 'Computer Science',
+        approvalStatus: 'approved',
+      }),
+      User.create({
+        name: 'Faculty Two',
+        email: 'faculty2@college.edu',
+        password: SYNTHETIC_HASH,
+        role: 'faculty',
+        institutionalId: 'FAC-802',
+        department: 'Mathematics',
+        approvalStatus: 'approved',
+      }),
+      Resource.create({
+        name: 'Conflict Guard Lab',
+        description: 'Lab for testing partial unique index enforcement',
+        category: 'laboratory',
+        capacity: 25,
+      }),
+    ]);
+
+    const startTime = new Date('2026-12-25T04:30:00.000Z');
+    const endTime = new Date('2026-12-25T05:30:00.000Z');
+
+    // Multiple different users may submit pending bookings for the same slot
+    await Booking.create({
+      userId: firstUser._id,
+      resourceId: resource._id,
+      startTime,
+      endTime,
+      purpose: 'First pending session',
+      status: 'pending',
+    });
+    await Booking.create({
+      userId: secondUser._id,
+      resourceId: resource._id,
+      startTime,
+      endTime,
+      purpose: 'Second pending session',
+      status: 'pending',
+    });
+
+    // Same user duplicate pending booking for same resource/startTime -> 11000
+    await assert.rejects(
+      () =>
+        Booking.create({
+          userId: firstUser._id,
+          resourceId: resource._id,
+          startTime,
+          endTime,
+          purpose: 'Duplicate same-user pending session',
+          status: 'pending',
+        }),
+      (err) => {
+        assert.equal(err.code, 11000);
+        return true;
+      },
+    );
+
+    await Booking.create({
+      userId: firstUser._id,
+      resourceId: resource._id,
+      startTime,
+      endTime,
+      purpose: 'Approved primary session',
+      status: 'approved',
+    });
+
+    await assert.rejects(
+      () =>
+        Booking.create({
+          userId: secondUser._id,
+          resourceId: resource._id,
+          startTime,
+          endTime,
+          purpose: 'Conflicting approved session',
+          status: 'approved',
+        }),
+      (err) => {
+        assert.equal(err.code, 11000);
+        return true;
+      },
+    );
   });
 
   it('rejects duplicate user email with MongoDB duplicate key error code 11000', async () => {
