@@ -2,7 +2,7 @@
 
 **Smart College Resource Reservation and Approval Management System** — A full-stack MERN application for managing shared college resources (meeting rooms, conference rooms, study rooms for placement training, laboratories, seminar halls, auditoriums, classrooms, equipment, and multipurpose spaces), checking availability, submitting one-hour booking requests, and coordinating administrator approvals.
 
-> **Current Development Status:** **Phases 1, 2, 3, and 4 Complete (Verified)** — Monorepo setup, React + Vite plain-CSS placeholder frontend (lint & build verified), validated environment configuration, MongoDB connection, `User`/`Resource`/`Booking` Mongoose models, centralized error handling, database-aware `GET /api/health`, idempotent 15-resource seeder, Phase 3 authentication & RBAC APIs (`/api/auth/register`, `/api/auth/login`, `/api/auth/me`, `protect`, `authorizeRoles`, `seedAdmin.js`), Phase 4 admin user approval management APIs (`/api/admin/users`), **77 passing automated backend tests across 12 suites** (`77 passed, 0 failed, 0 skipped`, preserving all `69` prior tests), **8 passing manual Postman tests**, and MongoDB Compass verification. Phases 5–10 are **planned and not yet implemented**.
+> **Current Development Status:** **Phases 1, 2, 3, 4, and 5 Complete (Verified)** — Monorepo setup, React + Vite plain-CSS placeholder frontend (`oxlint`: `0 warnings, 0 errors`; `vite build` verified), validated environment configuration, MongoDB connection, `User`/`Resource`/`Booking` Mongoose models, centralized error handling, database-aware `GET /api/health`, idempotent 15-resource seeder, Phase 3 authentication & RBAC APIs (`/api/auth/register`, `/api/auth/login`, `/api/auth/me`, `protect`, `authorizeRoles`, `seedAdmin.js`), Phase 4 admin user approval management APIs (`/api/admin/users`), Phase 5 resource management APIs (`/api/resources`), **85 passing automated backend tests across 13 suites** (`85 passed, 0 failed, 0 skipped`, preserving all `77` prior tests plus `8` Phase 5 tests), **8 passing manual Postman test groups**, and MongoDB Compass verification. Phases 6–10 are **planned and not yet implemented**.
 
 ---
 
@@ -25,7 +25,7 @@ ReserveHub centralizes college resource scheduling and approval into a single ro
 
 ## Implemented vs. Planned Functionality
 
-### Implemented (Phases 1, 2, 3, and 4)
+### Implemented (Phases 1, 2, 3, 4, and 5)
 - **Monorepo & Frontend Scaffold (Phase 1):** React + Vite JavaScript frontend (`client/`) with React Router, Axios, Lucide React, plain CSS (`variables.css`, `global.css`, `LandingPage.css`), and a placeholder landing page on strict port `5173`. Verified clean `oxlint` (`0 warnings, 0 errors`) and `vite build`.
 - **Validated Environment Configuration (`server/config/env.js`):** Centralized `dotenv` loading and startup validation for `MONGO_URI` (required), `PORT` (`1–65535`, default `5000`), `NODE_ENV` (default `development`), `CLIENT_URL` (explicit valid HTTP/HTTPS origin required in `production`; defaults to `http://localhost:5173` in non-production; rejects wildcards, paths, queries, and credentials), `JWT_SECRET` (required, `>= 32` UTF-8 bytes in all environments), and `JWT_EXPIRES_IN` (defaults to `1d`; numeric strings converted to seconds).
 - **MongoDB Connection & Startup Flow (`server/config/db.js`, `server/server.js`):** Async Mongoose connection with credential-sanitized error propagation; Express starts listening only after MongoDB connects and exits non-zero on startup failure.
@@ -44,19 +44,23 @@ ReserveHub centralizes college resource scheduling and approval into a single ro
   - **Endpoints:** `GET /api/admin/users` (optional `approvalStatus` and `role` filters), `GET /api/admin/users/:id`, `PATCH /api/admin/users/:id/approve`, and `PATCH /api/admin/users/:id/reject` (optional `rejectionReason`).
   - **Atomic Transitions & Auditing:** Uses atomic conditional `findOneAndUpdate` (`approvalStatus: 'pending'`) to prevent concurrent approve/reject races (`409 Conflict` on repeated, invalid, or losing concurrent transitions), recording `reviewedBy` (admin ID string) and `reviewedAt`.
   - **Strict Validation:** Rejects invalid `ObjectId` params, invalid/unexpected query params, and unexpected body fields (`400 Bad Request`).
+- **Resource Management (Phase 5 — `/api/resources`):**
+  - **Role-Based Access:** All routes require `protect`; reading (`GET /api/resources`, `GET /api/resources/:id`) permits approved `admin`, `faculty`, and `club_head`; creation, detail updates, and status updates (`POST`, `PATCH /:id`, `PATCH /:id/status`) are restricted to `admin` (`403 Forbidden` for non-admins).
+  - **Active Visibility & Filtering:** Non-admin list and detail queries enforce `isActive: true` at the database query level (non-admin direct requests for inactive resources return `404 Resource not found`; non-admin `?isActive=true|false` filter attempts return `403`). Admins view both active and inactive resources by default and can filter by `?category=...` and `?isActive=true|false`.
+  - **Strict Validation & Idempotency:** Rejects invalid ObjectIds, duplicate/array/object-shaped query params, unexpected body/query fields, non-integer capacities, invalid categories, and non-boolean `isActive` values (`400 Bad Request`). Uses atomic `findByIdAndUpdate` with schema validation enabled; redundant `PATCH /api/resources/:id/status` requests are idempotent (`200 OK`). Duplicate resource names remain allowed by design (`L1`).
 - **Centralized Error Handling (`server/utils/AppError.js`, `server/middleware/errorMiddleware.js`):** `notFound` (`404`) and `errorHandler` handling `AppError`, Mongoose `ValidationError` (`400`), `CastError` (`400`), MongoDB duplicate key `11000` (`409`), malformed JSON (`400`), and safe unexpected `500` responses with credential-redacted server logs.
 - **Database-Aware Health API (`GET /api/health`):** Reports `200` (`ok`) when MongoDB is connected or `503` (`degraded`) when disconnected, including `success`, `status`, `message`, `database`, `uptime`, and `timestamp`.
 - **Idempotent Resource Seed Script (`server/scripts/seed.js`):** Non-destructive seeding of **15 sample resources** (`14` active across all 9 categories including study rooms for placement training, and `1` inactive `Maintenance Room`) via `npm run seed`, verified idempotent (`0 inserted, 15 skipped`).
-- **Automated Backend Test Suite (`server/tests/`):** **77 tests across 12 suites** (`77 passed, 0 failed, 0 skipped`) using `node:test`, `node:assert/strict`, native `fetch`, and an isolated `reservehub_test` database.
+- **Automated Backend Test Suite (`server/tests/`):** **85 tests across 13 suites** (`85 passed, 0 failed, 0 skipped`) using `node:test`, `node:assert/strict`, native `fetch`, and an isolated `reservehub_test` database.
 - **CodeZero Reviews & Verification:**
   - Activity 1 ([docs/code0-experience.md](file:///c:/Users/manas/OneDrive/Desktop/reservehub/docs/code0-experience.md), [docs/evidence/activity-01-review.md](file:///c:/Users/manas/OneDrive/Desktop/reservehub/docs/evidence/activity-01-review.md)): Implemented hardening for `H3`, `M7`, and `M8`.
   - Activity 2 ([docs/activity-02-review.md](file:///c:/Users/manas/OneDrive/Desktop/reservehub/docs/activity-02-review.md)): Applied accepted fix `M4` in `Resource.js`.
   - Activity 3 ([docs/evidence/activity-03-review.md](file:///c:/Users/manas/OneDrive/Desktop/reservehub/docs/evidence/activity-03-review.md)): Conditional-pass Phase 3 review, supplementary verification of uninspected files, and 3 targeted fixes in `authMiddleware.js`.
   - Activity 4 ([docs/evidence/activity-04-review.md](file:///c:/Users/manas/OneDrive/Desktop/reservehub/docs/evidence/activity-04-review.md)): Phase 4 focused CodeZero review (`F1`–`F3`); all three findings verified as already implemented or false positives with zero active defects found.
+  - Activity 5 ([docs/reviews/activity-05-review.md](file:///c:/Users/manas/OneDrive/Desktop/reservehub/docs/reviews/activity-05-review.md)): Phase 5 CodeZero review (`0` Critical, `0` High, `0` Medium, `2` Low); `L1` (duplicate resource names allowed) retained by design and `L2` (`AppError` status calculation) deferred as optional cosmetic cleanup; zero source fixes required.
 
-### Planned Roadmap (Phases 5–10 — Not Yet Implemented)
-- **Phase 5:** Resource management and availability (admin CRUD, active/inactive status, one-hour slot availability fetched from backend).
-- **Phase 6:** Booking management, admin approval and double-booking prevention (direct `pending` request submission with required `purpose`, `approved` slots blocking conflicts while `pending` requests do not reserve resources, concurrency-safe conflict prevention on admin approval, self-cancellation).
+### Planned Roadmap (Phases 6–10 — Not Yet Implemented)
+- **Phase 6:** Booking management, slot availability, admin approval and double-booking prevention (one-hour slot availability endpoint fetched from backend, direct `pending` request submission with required `purpose`, `approved` slots blocking conflicts while `pending` requests do not reserve resources, `Asia/Kolkata` timezone validation, concurrency-safe conflict prevention on admin approval, self-cancellation).
 - **Phase 7:** Frontend development (React + Plain CSS pages for auth, dashboards, resource browsing, booking requests, and admin approvals).
 - **Phase 8:** Integration, security and testing (rate limiting, NoSQL-injection sanitization, validation middleware, end-to-end verification).
 - **Phase 9:** Deployment.
@@ -80,7 +84,7 @@ ReserveHub centralizes college resource scheduling and approval into a single ro
 
 ## Project Structure
 
-> **Note:** Empty directories listed below (`components/`, `context/`, `layouts/`, `services/`, `utils/` on the client; future resource/booking files in `controllers/`, `routes/`, `services/`, `validators/`) are planned placeholders for upcoming phases. Because Git does not track empty directories, empty folders may not appear in a fresh Git clone until files are added to them.
+> **Note:** Empty directories listed below (`components/`, `context/`, `layouts/`, `services/`, `utils/` on the client; future booking files in `controllers/`, `routes/`, `services/`, `validators/`) are planned placeholders for upcoming phases. Because Git does not track empty directories, empty folders may not appear in a fresh Git clone until files are added to them.
 
 ```text
 reservehub/
@@ -117,17 +121,19 @@ reservehub/
 │   │   └── errorMiddleware.js  # notFound (404) & centralized errorHandler
 │   ├── models/
 │   │   ├── Booking.js          # Booking Mongoose schema & indexes
-│   │   ├── Resource.js         # Resource Mongoose schema & indexes
+│   │   ├── Resource.js         # Resource Mongoose schema, RESOURCE_CATEGORIES & index
 │   │   └── User.js             # User Mongoose schema & indexes
 │   ├── routes/
 │   │   ├── adminUserRoutes.js  # /api/admin/users routes
-│   │   └── authRoutes.js       # /api/auth routes
+│   │   ├── authRoutes.js       # /api/auth routes
+│   │   └── resourceRoutes.js   # /api/resources routes
 │   ├── scripts/
 │   │   ├── seed.js             # Idempotent 15-resource seeder
 │   │   └── seedAdmin.js        # Idempotent initial admin provisioning CLI
 │   ├── services/
 │   │   ├── adminUserService.js # Atomic user approval/rejection & formatting
-│   │   └── authService.js      # Auth business logic, hashing, HS256 JWT, sanitization
+│   │   ├── authService.js      # Auth business logic, hashing, HS256 JWT, sanitization
+│   │   └── resourceService.js  # Resource queries, visibility scoping & atomic updates
 │   ├── tests/                  # Automated backend tests (node:test)
 │   │   ├── admin.users.test.js
 │   │   ├── api.test.js
@@ -139,14 +145,16 @@ reservehub/
 │   │   ├── db.integration.test.js
 │   │   ├── env.test.js
 │   │   ├── resource.model.test.js
+│   │   ├── resources.test.js
 │   │   ├── seedAdmin.test.js
 │   │   └── user.model.test.js
 │   ├── utils/
 │   │   └── AppError.js         # Operational error class
 │   ├── validators/
 │   │   ├── adminUserValidator.js   # Admin user query, param & body validation
-│   │   └── authValidator.js        # Input validation for register & login
-│   ├── app.js                  # Express app setup (CORS, JSON, health, auth, admin, errors)
+│   │   ├── authValidator.js        # Input validation for register & login
+│   │   └── resourceValidator.js    # Resource param, query & payload validation
+│   ├── app.js                  # Express app setup (CORS, JSON, health, auth, admin, resources, errors)
 │   ├── server.js               # HTTP server startup after DB connection
 │   ├── .env.example
 │   ├── package-lock.json
@@ -156,6 +164,8 @@ reservehub/
 │   │   ├── activity-01-review.md
 │   │   ├── activity-03-review.md
 │   │   └── activity-04-review.md
+│   ├── reviews/
+│   │   └── activity-05-review.md   # Phase 5 CodeZero review & verification
 │   ├── activity-02-review.md   # Phase 2 CodeZero verification & Resource M4 fix
 │   ├── architecture.md         # Implemented architecture, schemas & planned workflows
 │   └── code0-experience.md     # Log of actual Code0 development activities
@@ -404,6 +414,51 @@ All endpoints require `Authorization: Bearer <admin-jwt>` (`protect` + `authoriz
 
 ---
 
+## Resource Management API Reference (Phase 5)
+
+All endpoints require `Authorization: Bearer <jwt>` (`protect`). Read endpoints permit approved `admin`, `faculty`, and `club_head` accounts; write endpoints (`POST`, `PATCH /:id`, `PATCH /:id/status`) are restricted to `admin` (`authorizeRoles('admin')`). Permanent deletion is not implemented.
+
+| Method & Path | Access | Purpose | Expected Status Codes |
+| --- | --- | --- | --- |
+| `GET /api/resources` | Approved `admin`, `faculty`, `club_head` | List resources (`?category=...`; admin-only `?isActive=true\|false`). Non-admins see active resources only; non-admin `isActive` query returns `403`. | `200`, `400`, `401`, `403` |
+| `GET /api/resources/:id` | Approved `admin`, `faculty`, `club_head` | Retrieve single resource details (`404` for non-admins requesting an inactive resource). | `200`, `400`, `401`, `403`, `404` |
+| `POST /api/resources` | `admin` only | Create a resource (`name`, `description`, `category`, integer `capacity >= 1`, optional boolean `isActive` defaulting to `true`). Duplicate names allowed. | `201`, `400`, `401`, `403` |
+| `PATCH /api/resources/:id` | `admin` only | Partially update `name`, `description`, `category`, or `capacity` atomically (rejects empty `{}` and `isActive`). | `200`, `400`, `401`, `403`, `404` |
+| `PATCH /api/resources/:id/status` | `admin` only | Atomically activate (`{ "isActive": true }`) or deactivate (`{ "isActive": false }`) a resource (idempotent `200`). | `200`, `400`, `401`, `403`, `404` |
+
+**Request Examples (`admin`):**
+
+```json
+// POST /api/resources
+{
+  "name": "Placement Training Room",
+  "description": "Dedicated placement aptitude and technical interview preparation room.",
+  "category": "study-room",
+  "capacity": 35
+}
+```
+
+```json
+// PATCH /api/resources/:id
+{
+  "capacity": 40,
+  "description": "Updated placement training hall with projector and audio setup."
+}
+```
+
+```json
+// PATCH /api/resources/:id/status
+{
+  "isActive": false
+}
+```
+
+**Input Validation & Visibility Rules:**
+- Rejects duplicate query parameters (`?category=a&category=b`), array/object-shaped query params, unexpected query/body keys, invalid `ObjectId`s, floats/non-integer capacities, and non-boolean `isActive` values with `400 Bad Request`.
+- Active-only visibility (`isActive: true`) is enforced directly in MongoDB queries for `faculty` and `club_head`.
+
+---
+
 ## Automated & Manual Testing Summary
 
 From `server/` (with local MongoDB running on `127.0.0.1:27017`):
@@ -415,6 +470,7 @@ npm test
 
 - Uses `node --test --test-concurrency=1 tests/*.test.js` (`node:test`, `node:assert/strict`, native `fetch`).
 - Integration tests target a dedicated **`reservehub_test`** database and drop it before/after running, leaving the `reservehub` development database untouched.
-- **Latest Verified Automated Test Run:** **77 passed, 0 failed, 0 skipped** across **12 suites** (all `69` Phase 1–3 tests preserved plus `8` Phase 4 tests in `admin.users.test.js`).
+- **Latest Verified Automated Test Run:** **85 passed, 0 failed, 0 skipped** across **13 suites** (all `77` Phase 1–4 tests preserved plus `8` Phase 5 tests in `resources.test.js`).
+- **Frontend Verification:** `npm run lint` (`oxlint`: `0 warnings and 0 errors`) and `npm run build` (`vite build`) passed cleanly.
 - **Health Endpoint Check:** `GET /api/health` returned HTTP `200` (`status: "ok"`, `database: "connected"`).
-- **Manual Phase 4 Verification:** **8 manual Postman tests** and **MongoDB Compass** inspection passed—approved `faculty` accounts can log in, rejected `club_head` accounts cannot log in (`403`), and administrator accounts remain unchanged. *(Earlier, 10 manual Postman tests also verified Phase 3 endpoints prior to the final Phase 3 review fixes.)*
+- **Manual Phase 5 Verification:** **8 manual Postman test groups** and **MongoDB Compass** verification passed—local `reservehub.resources` contains **16 resources** (`15` active and `1` inactive); `Placement Training Room` was successfully created, updated, deactivated, and reactivated; `Maintenance Room` remains inactive; unauthorized non-admin resource creation was rejected (`403`); and the `{ category: 1, isActive: 1 }` compound index remains intact. *(Earlier, 8 manual Postman checks verified Phase 4 and 10 manual Postman checks verified Phase 3 endpoints.)*

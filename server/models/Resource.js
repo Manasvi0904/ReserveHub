@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 
-const RESOURCE_CATEGORIES = [
+export const RESOURCE_CATEGORIES = [
   'meeting-room',
   'conference-room',
   'study-room',
