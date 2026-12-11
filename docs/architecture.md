@@ -1,10 +1,10 @@
 # ReserveHub Architecture
 
-This document describes the architecture for **ReserveHub**, a **college resource reservation and approval management system**, covering the implemented Phases 1–7 application and the planned Phase 8–10 hardening and deployment milestones.
+This document describes the architecture for **ReserveHub**, a **college resource reservation and approval management system**, covering the implemented Phases 1–8 application and the planned Phase 9–10 deployment and final submission milestones.
 
 > **Implementation Scope:**
-> - **Implemented (Phases 1–7):** Complete React + Vite plain-CSS SPA frontend (`client/`), centralized environment & JWT validation (`server/config/env.js`), Mongoose connection (`server/config/db.js`), startup index initialization + server orchestration (`server/server.js`), Express app + `GET /api/health` (`server/app.js`), `User`/`Resource`/`Booking` models (`server/models/`), centralized error handling (`AppError`, `errorMiddleware`), idempotent 15-resource seeder (`server/scripts/seed.js`), initial admin CLI seeder (`server/scripts/seedAdmin.js`), Phase 3 authentication API, Phase 4 admin user approval API, Phase 5 resource management API, Phase 6 booking & availability API, **94 automated backend tests across 14 suites**, and **46/46 passing Phase 7.9 browser E2E scenarios** (`44` live backend + `2` controlled fixtures).
-> - **Planned (Phases 8–10 — Not Yet Implemented):** Rate limiting, additional request sanitization/hardening, password-change token revocation, automatic past-booking `completed` transitions, notifications, and deployment.
+> - **Implemented (Phases 1–8):** Complete React + Vite plain-CSS SPA frontend (`client/`), centralized environment & JWT validation (`server/config/env.js`), Mongoose connection (`server/config/db.js`), startup index initialization + server orchestration (`server/server.js`), Express app (`helmet`, `X-Powered-By` disabled, `16kb` JSON limit, `GET /api/health`), authentication rate limiting (`server/middleware/rateLimitMiddleware.js`), `User`/`Resource`/`Booking` models (`server/models/`), centralized error handling (`AppError`, `errorMiddleware` with `413` JSON handling), idempotent 15-resource & admin CLI seeders, Phase 3–6 REST APIs, Phase 8.4 frontend polish (`preserveError` refresh-on-error and registration `maxLength` parity), **99/99 automated backend tests across 15 suites**, **0 production dependency vulnerabilities**, and **8/8 Phase 8.6 browser smoke scenarios** (`reservehub_phase8_smoke_verify`).
+> - **Planned (Phases 9–10 — Not Yet Implemented):** Production deployment, automatic past-booking `completed` transitions, notifications, and optional enterprise infrastructure hardening (`MemoryStore` -> Redis, `HttpOnly` cookie auth, `passwordChangedAt`, replica-set transactions).
 
 ---
 
@@ -47,7 +47,7 @@ The frontend is a Single-Page Application (SPA) built with React `19`, Vite (con
 ### Client Authentication, Routing & Workflows
 - **Session Restoration Flow:** On startup, `AuthProvider` initializes `isInitializing` when a stored JWT exists, calls `GET /api/auth/me` with `isMounted` guard, stores the verified DB-backed user in context, or clears `localStorage` via `clearSession` on verification failure. Route guards render a loading spinner while `isInitializing` is true to prevent premature redirects.
 - **User Booking Workflow:** Faculty and club heads browse active resources (`/resources`), filter by category or client-side search, inspect live 12-slot IST availability on `/resources/:id/book` (disabled `Past` and `Booked` states vs selectable `Available` slots), submit requests (`POST /api/bookings`), track `Admin note` feedback on `/my-bookings`, and cancel future `pending`/`approved` bookings with confirmation dialogs.
-- **Admin Management Workflow:** Admins review pending user/booking queues on `/admin/dashboard`, filter and approve/reject pending `faculty`/`club_head` accounts (`/admin/users`), create/edit/toggle resource availability (`/admin/resources`), and review booking requests (`/admin/bookings` — including independent non-blocking resource-filter warning/retry alerts and visible `409 Conflict` banners preserved on list refresh).
+- **Admin Management Workflow:** Admins review pending user/booking queues on `/admin/dashboard`, filter and approve/reject pending `faculty`/`club_head` accounts (`/admin/users`, refreshing stale rows on error via `{ preserveError: true }`), create/edit/toggle resource availability (`/admin/resources`), and review booking requests (`/admin/bookings` — including independent non-blocking resource-filter warning/retry alerts and visible `409 Conflict` banners preserved on list refresh). Similarly, `/my-bookings` refreshes booking rows on failed cancellation while keeping the `error` banner visible, and `/register` aligns input `maxLength` bounds (`100`/`50`/`100`/`100`) with backend validation.
 - **Assessment Security Trade-off (`F4`):** Storing JWT Bearer tokens in `localStorage` is retained as an explicit SPA assessment trade-off (noted in `AuthProvider.jsx`) rather than migrating backend CORS/auth to `HttpOnly` cookies; production deployments should prefer `HttpOnly` cookies + CSRF protection or short-lived access tokens.
 - **Responsive Design & Verification:** Tested across desktop (`1280x800`) and mobile (`390x844`) viewports with responsive grids, scrollable `.table-wrapper` containers, mobile sidebar drawer navigation, and clean `oxlint` (`0` warnings, `0` errors across `43` files) and `vite build` output.
 
@@ -68,17 +68,19 @@ The backend uses Node.js and Express.js v5 with ES Modules (`"type": "module"`).
 3. **`server.js`**:
    - Imports `env`, `app`, `connectDB`, `User`, `Resource`, and `Booking`.
    - Inside `startServer()`, awaits `connectDB()`, explicitly awaits `Promise.all([User.init(), Resource.init(), Booking.init()])` so unique and partial unique MongoDB indexes exist before serving requests, starts `app.listen(env.port)` only after initialization succeeds, and catches startup/index errors to exit with code `1`.
-4. **`app.js`**:
+4. **`app.js` & Security Middleware (`Phase 8`):**
+   - Exports `createApp(options = {})` (and default `createApp()`), disabling `x-powered-by` and keeping Express `trust proxy` at its default (`false`).
    - Registers middleware in order:
-     1. `cors({ origin: env.clientUrl })` (without cookie `credentials`, matching Bearer JWT auth)
-     2. `express.json()`
-     3. `GET /api/health`
-     4. `app.use('/api/auth', authRoutes)`
-     5. `app.use('/api/admin/users', adminUserRoutes)`
-     6. `app.use('/api/resources', resourceRoutes)` (includes `GET /:id/availability`)
-     7. `app.use('/api/bookings', bookingRoutes)`
-     8. `notFound` (`404`)
-     9. `errorHandler` (last)
+     1. `app.disable('x-powered-by')` & `helmet()` (standard browser security headers including default CSP, `nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy`)
+     2. `cors({ origin: env.clientUrl })` (without cookie `credentials`, matching Bearer JWT auth)
+     3. `express.json({ limit: '16kb' })`
+     4. `GET /api/health`
+     5. `app.use('/api/auth', createAuthRouter(options.authRateLimit))` (applies `express-rate-limit` `10`/IP/`15m` on `/login` and `5`/IP/`15m` on `/register` with standard `RateLimit-*` headers and `429` JSON; uses `1000` headroom when `NODE_ENV=test` unless overridden)
+     6. `app.use('/api/admin/users', adminUserRoutes)`
+     7. `app.use('/api/resources', resourceRoutes)` (includes `GET /:id/availability`)
+     8. `app.use('/api/bookings', bookingRoutes)`
+     9. `notFound` (`404`)
+     10. `errorHandler` (`413` payload-too-large handling, `400`, `409`, `500` last)
 
 ### Implemented Backend Layers (`server/`)
 
@@ -96,7 +98,8 @@ The backend uses Node.js and Express.js v5 with ES Modules (`"type": "module"`).
 - **`controllers/`**: `authController.js` (`register`, `login`, `getMe`), `adminUserController.js` (`getUsers`, `getUserById`, `approveUser`, `rejectUser`), `resourceController.js` (`getResources`, `getResourceById`, `createResource`, `updateResource`, `updateResourceStatus`), and `bookingController.js` (`getResourceAvailability`, `createBooking`, `getMyBookings`, `getAllBookings`, `getBookingById`, `approveBooking`, `rejectBooking`, `cancelBooking`).
 - **`routes/`**: `authRoutes.js` (`/api/auth`), `adminUserRoutes.js` (`/api/admin/users`), `resourceRoutes.js` (`/api/resources`), and `bookingRoutes.js` (`/api/bookings`).
 - **`middleware/authMiddleware.js`**: Implements `protect` and `authorizeRoles(...roles)`.
-- **`middleware/errorMiddleware.js` & `utils/AppError.js`**: Implements `AppError`, `notFound`, and centralized `errorHandler`.
+- **`middleware/rateLimitMiddleware.js`:** Implements `createAuthLimiters()` (`loginLimiter` `10/15m`, `registerLimiter` `5/15m`, `standardHeaders: true`, `legacyHeaders: false`, HTTP `429` JSON `{ success: false, message }`).
+- **`middleware/errorMiddleware.js` & `utils/AppError.js`:** Implements `AppError`, `notFound`, and centralized `errorHandler` (including HTTP `413` JSON for `>16kb` request bodies).
 - **`scripts/seed.js` & `scripts/seedAdmin.js`**: Idempotent resource seeding and CLI admin provisioning.
 
 ### Authentication & Authorization Flow *(Implemented in Phase 3)*
@@ -187,9 +190,9 @@ All booking and availability endpoints require `protect`:
   - `notFound`: Forwards unmatched routes (`404`) as `AppError` using `req.method` and `req.path` (without echoing query strings).
   - `errorHandler(err, req, res, next)`: Handles `res.headersSent` delegation, malformed JSON (`400`), Mongoose `ValidationError` (`400` with safe field errors), `CastError` (`400`), MongoDB duplicate-key `11000` (`409` with field names only), operational `AppError`, and unexpected `500` responses with credential-redacted server logs.
 
-### Remaining Production-Hardening Layers *(Phases 8–10 — Not Yet Implemented)*
+### Remaining Post-Assessment Production Hardening *(Deferred)*
 
-- Production-hardening middleware (rate limiting, password-change token revocation, optional cookie-based auth hardening) and deployment belong to Phases 8–10.
+- Production deployment (`Phase 9`), multi-instance rate-limit stores (`Redis`), `HttpOnly` cookie auth migration, and password-change token revocation (`passwordChangedAt`) remain deferred post-assessment enhancements.
 
 ---
 
@@ -256,19 +259,23 @@ All booking and availability endpoints require `protect`:
   - `admin.users.test.js` (`8` tests): Admin-only RBAC, listing/filtering (`faculty`/`club_head`), admin exclusion, detail lookup, approve + post-approval login/`/api/auth/me`, reject (with/without `rejectionReason`) + blocked login, unexpected field rejection (`400`), `409` invalid/repeated transitions, and concurrent approve/reject atomicity (`200` + `409`).
   - `resources.test.js` (`8` tests): RBAC across `/api/resources`, active-only non-admin listing vs. admin active+inactive listing, `category` and admin-only `isActive` filtering (`403` for non-admins), duplicate/malformed query rejection (`400`), non-admin `404` on inactive `:id`, creation/update validation, idempotent `PATCH /:id/status`, and DB integrity after failed/unauthorized writes.
   - `bookings.test.js` (`8` tests): RBAC across availability & `/api/bookings`, 12 IST slots (`08:00–20:00`), pending non-blocking vs. approved blocking availability, inactive resource handling (`404`/`400`), calendar/slot/operating-hours/future-slot validation, multi-user pending allowed vs. concurrent same-user duplicate pending rejected (`409`, 1 in DB), owner/admin view scoping without passwords, atomic concurrent approvals (`200` + `409`, 1 approved in DB), inactive-resource/past-slot approval guards, and owner-only cancellation freeing slots.
-- **Latest Backend Automated Result:** **94 passed, 0 failed, 0 skipped** across **14 suites** (isolated `reservehub_test` DB, `28091.41ms`).
+  - `security.test.js` (`5` tests): Login (`10/15m`) & independent registration (`5/15m`) rate limits (`429` JSON, `RateLimit-*` headers, no `X-RateLimit-*`), unaffected non-auth routes, spawned `NODE_ENV=production` limit verification with `trust proxy: false`, Helmet security headers + disabled `X-Powered-By` + CORS preservation, and HTTP `413` JSON on `>16kb` payloads.
+- **Latest Backend Automated Result:** **99 passed, 0 failed, 0 skipped** across **15 suites** (isolated `reservehub_test` DB, `65466.71ms`); **`npm audit --omit=dev`: `0` vulnerabilities**.
+- **Phase 8.6 Smoke E2E Verification (`reservehub_phase8_smoke_verify`):** **8/8 smoke scenarios passed** (registration/approval, approved login, admin resource CRUD/toggle, catalog/IST slots, booking request, admin approval, user cancel, and logout/protected route access) with `0` console or uncaught page errors; `reservehub` dev database confirmed intact (`4` users, `16` resources, `1` booking).
 - **Phase 7.9 Browser E2E Verification (`reservehub_phase7_e2e_verify`):** **46/46 scenarios passed** (`44` via genuine live backend interactions and `2` controlled proxy fixtures — Scenario `39` inactive `ResourceCard` rendering and Scenario `40` `/admin/bookings` resource-filter warning/Retry recovery) across desktop (`1280x800`) and mobile (`390x844`) viewports with `0` browser console errors and `0` uncaught page errors.
 - **Phase 6 Live HTTP E2E & MongoDB Verification (`reservehub_e2e_verify`):** **16/16 live HTTP scenarios passed** via native `fetch` against a running `node server.js` instance on isolated `reservehub_e2e_verify`.
-- **Frontend Verification:** `oxlint` (`0 warnings, 0 errors` across `43` files) and `vite build` (`2339` modules transformed in `1.95s`) passed cleanly.
+- **Frontend Verification:** `oxlint` (`0 warnings, 0 errors` across `43` files) and `vite build` (`2339` modules transformed in `4.55s`) passed cleanly.
 - **Manual Verification:** First **2 manual Postman checks** (resource availability and faculty booking creation) passed during Phase 6 manual walkthroughs. *(Earlier, 8 manual Postman groups + Compass verified Phase 5, 8 manual Postman checks + Compass verified Phase 4, and 10 manual Postman checks verified Phase 3 endpoints.)*
 
 ### Known Limitations & Deferred Production Hardening
 
-- **JWT Client Storage (`F4`):** Bearer tokens are persisted in `localStorage` (`reservehub_token`) for this assessment SPA phase; production hardening should migrate to `HttpOnly` cookies with CSRF protection.
+- **Single-Instance In-Memory Rate-Limit Store (`Activity 8 F2`):** Auth limiters use `express-rate-limit`'s default `MemoryStore`, so counters reset on server restarts and are not shared across multiple server instances (`Redis` excluded for assessment scope).
+- **Global 16 KB JSON Payload Limit (`Activity 8 F1`):** Enforced globally across JSON routes; all valid ReserveHub inputs (`<= 500` chars) stay under `1.5 KB`.
+- **Dev-Only Dependency Advisories:** Production runtime dependencies have **`0` vulnerabilities** (`npm audit --omit=dev`); `npm audit` reports `2` moderate `minimatch` advisories solely inside devDependency `nodemon`.
+- **JWT Client Storage (`Activity 7 F4`):** Bearer tokens are persisted in `localStorage` (`reservehub_token`) for this assessment SPA phase; production hardening should migrate to `HttpOnly` cookies with CSRF protection.
 - **Cross-Collection Concurrency Window (Standalone MongoDB):** Standalone local MongoDB does not support multi-document replica-set transactions, leaving a narrow race window between verifying `resource.isActive` in `resources` and updating `Booking` in `bookings` if a resource is deactivated concurrently during booking approval.
 - **Automatic Booking Completion (Deferred):** Automatic background transitions of elapsed `approved` bookings to `completed` (cron/scheduled jobs) and notifications are deferred.
-- **Rate Limiting (Deferred):** Brute-force rate limiting on `/api/auth/login` and `/api/auth/register` is deferred to Phase 8 / production hardening.
-- **Password-Change Token Revocation (Deferred):** JWT invalidation upon password change (`passwordChangedAt` / `tokenVersion`) is deferred to production hardening.
+- **Password-Change Token Revocation (Deferred):** JWT invalidation upon password change (`passwordChangedAt` / `tokenVersion`) is deferred to production hardening (no password-change endpoint exists).
 - **Resource Media Fallback:** `conference-room.svg` serves as the local SVG vector fallback for `conference-room` resources while the remaining 8 categories use `.jpg` photography.
 - **Local MongoDB Prerequisite:** Integration tests require MongoDB running on `127.0.0.1:27017` and temporarily create/drop `reservehub_test`.
 
@@ -283,6 +290,7 @@ All booking and availability endpoints require `protect`:
 - **Activity 5 ([docs/reviews/activity-05-review.md](file:///c:/Users/manas/OneDrive/Desktop/reservehub/docs/reviews/activity-05-review.md)):** Phase 5 CodeZero review (`0` Critical, `0` High, `0` Medium, `2` Low); `L1` (duplicate resource names allowed) retained by design and `L2` (`AppError` status calculation) deferred; zero source code fixes required.
 - **Activity 6 ([docs/reviews/activity-06-review.md](file:///c:/Users/manas/OneDrive/Desktop/reservehub/docs/reviews/activity-06-review.md)):** Phase 6 CodeZero review (`11` findings: `7` false positives, `2` intentional design decisions, `2` confirmed defects `F5` and `F6`); added `{ userId: 1, resourceId: 1, startTime: 1 }` partial unique pending index (`Booking.js` + `11000` -> `409` in `bookingService.js`) and explicit `Promise.all([User.init(), Resource.init(), Booking.init()])` startup initialization (`server.js`).
 - **Activity 7 ([docs/reviews/activity-07-review.md](file:///c:/Users/manas/OneDrive/Desktop/reservehub/docs/reviews/activity-07-review.md)):** Phase 7 CodeZero frontend review (`0` Critical, `0` High, `1` Medium, `4` Low); accepted fixes `F1` (disabled `Unavailable` CTA for inactive `ResourceCard`) and `F2` (non-blocking warning banner with `Retry` in `AdminBookingsPage.jsx`) implemented, `F3` & `F5` rejected, and `F4` (`localStorage` JWT trade-off) deferred.
+- **Activity 8 ([docs/reviews/activity-08-review.md](file:///c:/Users/manas/OneDrive/Desktop/reservehub/docs/reviews/activity-08-review.md)):** Phase 8 CodeZero review (`0` Critical, `0` High, `2` Medium, `6` Low); independent verification rejected `F3` (false CSP claim against `helmet@9.0.0`), `F4` (removing `env.nodeEnv === 'test'` would break `auth.register.test.js`), and `F5`, confirmed `F6`–`F8`, deferred `F1` (`16kb` global body limit) and `F2` (single-instance `MemoryStore`), and required zero additional code changes.
 
 ---
 
@@ -315,7 +323,6 @@ All booking and availability endpoints require `protect`:
 
 ## 8. Development Roadmap
 
-- **Phases 1–7 (Complete & Verified):** Foundation, environment/DB setup, revised models, centralized error handling, 15-resource & admin seeders, authentication & RBAC APIs, admin user approval management APIs, resource management APIs, booking & slot availability APIs, complete React + Plain CSS frontend & integration, 94 passing backend tests, and 46/46 passing Phase 7.9 browser E2E scenarios.
-- **Phase 8:** Integration, security and testing
+- **Phases 1–8 (Complete & Verified):** Foundation, environment/DB setup, revised models, centralized error handling, 15-resource & admin seeders, authentication & RBAC APIs, admin user approval management APIs, resource management APIs, booking & slot availability APIs, complete React + Plain CSS frontend & integration, Phase 8 security & integration hardening (`express-rate-limit`, `helmet`, `16kb` JSON limit + `413`, error-path refreshes, registration `maxLength` parity), 99/99 backend tests, 0 prod vulnerabilities, and 8/8 Phase 8.6 smoke scenarios.
 - **Phase 9:** Deployment
 - **Phase 10:** Documentation and final submission

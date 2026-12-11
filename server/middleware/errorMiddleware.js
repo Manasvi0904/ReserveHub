@@ -19,6 +19,9 @@ const isMalformedJsonError = (err) =>
   (err.type === 'entity.parse.failed' || err.status === 400) &&
   'body' in err;
 
+const isPayloadTooLargeError = (err) =>
+  err?.type === 'entity.too.large' || err?.status === 413 || err?.statusCode === 413;
+
 const sanitizeLogText = (value) =>
   typeof value === 'string'
     ? value.replace(/mongodb(\+srv)?:\/\/[^@\s]+@/gi, 'mongodb$1://***@')
@@ -37,6 +40,13 @@ export const notFound = (req, _res, next) => {
 export const errorHandler = (err, _req, res, next) => {
   if (res.headersSent) {
     return next(err);
+  }
+
+  if (isPayloadTooLargeError(err)) {
+    return res.status(413).json({
+      success: false,
+      message: 'Request payload is too large',
+    });
   }
 
   if (isMalformedJsonError(err)) {

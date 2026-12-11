@@ -24,13 +24,17 @@ function AdminUsersPage() {
   const [rejectionReason, setRejectionReason] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const refreshUsers = useCallback(async (approvalStatus, role) => {
+  const refreshUsers = useCallback(async (approvalStatus, role, { preserveError = false } = {}) => {
     try {
       const data = await adminUserService.listManagedUsers({ approvalStatus, role });
       setUsers(Array.isArray(data?.users) ? data.users : []);
-      setError('');
+      if (!preserveError) {
+        setError('');
+      }
     } catch (err) {
-      setError(extractErrorMessage(err, 'Unable to load managed user accounts.'));
+      if (!preserveError) {
+        setError(extractErrorMessage(err, 'Unable to load managed user accounts.'));
+      }
     } finally {
       setIsLoading(false);
     }
@@ -122,6 +126,7 @@ function AdminUsersPage() {
       setReviewAction(null);
       setRejectionReason('');
       setError(extractErrorMessage(err, 'Unable to complete account review.'));
+      await refreshUsers(statusFilter, roleFilter, { preserveError: true });
     } finally {
       setIsSubmitting(false);
     }

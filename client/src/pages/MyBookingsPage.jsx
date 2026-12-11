@@ -34,13 +34,17 @@ function MyBookingsPage() {
   const [bookingToCancel, setBookingToCancel] = useState(null);
   const [isCancelling, setIsCancelling] = useState(false);
 
-  const refreshBookings = useCallback(async (statusFilter) => {
+  const refreshBookings = useCallback(async (statusFilter, { preserveError = false } = {}) => {
     try {
       const data = await bookingService.listMyBookings({ status: statusFilter });
       setBookings(Array.isArray(data?.bookings) ? data.bookings : []);
-      setError('');
+      if (!preserveError) {
+        setError('');
+      }
     } catch (err) {
-      setError(extractErrorMessage(err, 'Unable to load your bookings.'));
+      if (!preserveError) {
+        setError(extractErrorMessage(err, 'Unable to load your bookings.'));
+      }
     } finally {
       setIsLoading(false);
     }
@@ -96,6 +100,7 @@ function MyBookingsPage() {
     } catch (err) {
       setBookingToCancel(null);
       setError(extractErrorMessage(err, 'Unable to cancel this booking.'));
+      await refreshBookings(activeTab, { preserveError: true });
     } finally {
       setIsCancelling(false);
     }

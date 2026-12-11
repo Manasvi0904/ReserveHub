@@ -32,17 +32,33 @@ function RegisterPage() {
   };
 
   const validateForm = () => {
-    if (form.name.trim().length < 2) {
-      return 'Full name must be at least 2 characters long.';
+    const trimmedName = form.name.trim();
+    const trimmedInstId = form.institutionalId.trim();
+    const trimmedDept = form.department.trim();
+    const trimmedClubName = form.clubName.trim();
+
+    if (trimmedName.length < 2 || trimmedName.length > 100) {
+      return 'Full name must be between 2 and 100 characters long.';
     }
-    if (!form.institutionalId.trim()) {
+    if (!trimmedInstId) {
       return 'Institutional ID is required.';
     }
-    if (!form.department.trim()) {
+    if (trimmedInstId.length > 50) {
+      return 'Institutional ID cannot exceed 50 characters.';
+    }
+    if (!trimmedDept) {
       return 'Department is required.';
     }
-    if (form.role === 'club_head' && !form.clubName.trim()) {
-      return 'Club name is required for Club Head registrations.';
+    if (trimmedDept.length > 100) {
+      return 'Department cannot exceed 100 characters.';
+    }
+    if (form.role === 'club_head') {
+      if (!trimmedClubName) {
+        return 'Club name is required for Club Head registrations.';
+      }
+      if (trimmedClubName.length > 100) {
+        return 'Club name cannot exceed 100 characters.';
+      }
     }
     if (!EMAIL_REGEX.test(form.email.trim())) {
       return 'Please enter a valid institutional email address.';
@@ -165,6 +181,7 @@ function RegisterPage() {
             id="reg-name"
             type="text"
             className="form-input"
+            maxLength={100}
             placeholder="Dr. Priya Nair"
             value={form.name}
             onChange={(e) => updateField('name', e.target.value)}
@@ -180,6 +197,7 @@ function RegisterPage() {
             id="reg-inst-id"
             type="text"
             className="form-input"
+            maxLength={50}
             placeholder={form.role === 'club_head' ? 'CLB-208' : 'FAC-1042'}
             value={form.institutionalId}
             onChange={(e) => updateField('institutionalId', e.target.value)}
@@ -195,6 +213,7 @@ function RegisterPage() {
             id="reg-dept"
             type="text"
             className="form-input"
+            maxLength={100}
             placeholder="Computer Science"
             value={form.department}
             onChange={(e) => updateField('department', e.target.value)}
@@ -211,6 +230,7 @@ function RegisterPage() {
               id="reg-club"
               type="text"
               className="form-input"
+              maxLength={100}
               placeholder="Robotics Club"
               value={form.clubName}
               onChange={(e) => updateField('clubName', e.target.value)}
