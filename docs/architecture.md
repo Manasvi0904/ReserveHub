@@ -1,10 +1,10 @@
 # ReserveHub Architecture
 
-This document describes the architecture for **ReserveHub**, a **college resource reservation and approval management system**, covering the implemented Phases 1–6 foundation and the planned Phase 7–10 workflows.
+This document describes the architecture for **ReserveHub**, a **college resource reservation and approval management system**, covering the implemented Phases 1–7 application and the planned Phase 8–10 hardening and deployment milestones.
 
 > **Implementation Scope:**
-> - **Implemented (Phases 1–6):** React + Vite plain-CSS landing shell (lint & build verified), centralized environment & JWT validation (`server/config/env.js`), Mongoose connection (`server/config/db.js`), startup index initialization + server orchestration (`server/server.js`), Express app + `GET /api/health` (`server/app.js`), `User`/`Resource`/`Booking` models (`server/models/`), centralized error handling (`AppError`, `errorMiddleware`), idempotent 15-resource seeder (`server/scripts/seed.js`), initial admin CLI seeder (`server/scripts/seedAdmin.js`), Phase 3 authentication API (`/api/auth/register`, `/api/auth/login`, `/api/auth/me`), `protect` & `authorizeRoles` middleware (`server/middleware/authMiddleware.js`), Phase 4 admin user approval management API (`/api/admin/users`), Phase 5 resource management API (`/api/resources`), Phase 6 slot availability & booking management API (`/api/resources/:id/availability`, `/api/bookings`), **94 automated tests across 14 suites** (`server/tests/`), **16 live HTTP E2E scenarios** (`reservehub_e2e_verify`), and the first 2 manual Postman checks.
-> - **Planned (Phases 7–10 — Not Yet Implemented):** Frontend feature pages (React + Plain CSS), automatic past-booking `completed` transitions, notifications, and production hardening (rate limiting and password-change token revocation).
+> - **Implemented (Phases 1–7):** Complete React + Vite plain-CSS SPA frontend (`client/`), centralized environment & JWT validation (`server/config/env.js`), Mongoose connection (`server/config/db.js`), startup index initialization + server orchestration (`server/server.js`), Express app + `GET /api/health` (`server/app.js`), `User`/`Resource`/`Booking` models (`server/models/`), centralized error handling (`AppError`, `errorMiddleware`), idempotent 15-resource seeder (`server/scripts/seed.js`), initial admin CLI seeder (`server/scripts/seedAdmin.js`), Phase 3 authentication API, Phase 4 admin user approval API, Phase 5 resource management API, Phase 6 booking & availability API, **94 automated backend tests across 14 suites**, and **46/46 passing Phase 7.9 browser E2E scenarios** (`44` live backend + `2` controlled fixtures).
+> - **Planned (Phases 8–10 — Not Yet Implemented):** Rate limiting, additional request sanitization/hardening, password-change token revocation, automatic past-booking `completed` transitions, notifications, and deployment.
 
 ---
 
@@ -21,16 +21,35 @@ ReserveHub follows a decoupled client-server MERN architecture inside a single m
 
 ---
 
-## 2. Frontend Architecture (`client/`)
+## 2. Frontend Architecture (`client/`) *(Implemented in Phases 1 & 7)*
 
-The frontend is a Single-Page Application (SPA) built with React (JavaScript), Vite (configured on strict port `5173` via `strictPort: true`), Plain CSS (CSS variables, Flexbox, and Grid), React Router, Axios, and Lucide React.
+The frontend is a Single-Page Application (SPA) built with React `19`, Vite (configured on strict port `5173` via `strictPort: true`), Plain CSS (CSS variables, Flexbox, Grid), React Router (`react-router-dom`), Axios, and Lucide React.
 
-- **`src/styles/`** *(implemented)*:
-  - `variables.css`: Global CSS custom properties for colors, typography, spacing, border radii, and shadows.
-  - `global.css`: Base element reset, typography defaults, and shared Flexbox/Grid layout classes.
-- **`src/pages/`** *(placeholder implemented)*: Route-level views with co-located plain CSS (`LandingPage.jsx` and `LandingPage.css`); future Phase 7 pages include public registration (`faculty` / `club_head`), login, pending-approval notice, resource browsing & booking request views, and admin verification/approval dashboards.
-- **`src/layouts/`**, **`src/components/`**, **`src/context/`**, **`src/services/`**, **`src/utils/`** *(planned)*: Structural shells, reusable UI components, auth context, Axios API modules using `VITE_API_URL`, and client formatting helpers.
-- **Verification:** `oxlint` (`0 warnings, 0 errors`) and `vite build` (`dist/` production bundle) verified cleanly.
+### Directory & Module Organization
+- **`src/styles/`**: `variables.css` defines the navy/purple/white theme (`--color-navy: #201a3d`, `--color-sidebar: #241d45`, `--color-primary: #5738a8`, `--color-primary-hover: #472b91`, `--color-lavender: #ede9fc`, `--color-bg: #f8f8fc`, `--color-surface: #ffffff`, `--color-text: #17152b`, `--color-text-muted: #6b7280`, `--color-border: #ddddea`, semantic status colors, typography scale, spacing scale, radii, shadows, and `--sidebar-width: 260px`); `global.css` provides base resets, focus rings, `.card`, `.page-header`, button variants (`.btn-primary`, `.btn-outline`, `.btn-secondary`, `.btn-danger`, `.btn-danger-outline`), form primitives, and layout utilities.
+- **`src/assets/resources/`**: Contains 8 category `.jpg` photographs (`auditorium.jpg`, `classroom.jpg`, `equipment.jpg`, `laboratory.jpg`, `meeting-room.jpg`, `other.jpg`, `seminar-hall.jpg`, `study-room.jpg`) plus `conference-room.svg` fallback vector graphic mapped via `src/utils/resourceMeta.js`.
+- **`src/components/illustrations/`**: Custom inline SVGs matching the visual theme (`HeroCalendarIllustration.jsx`, `AuthWaves.jsx`).
+- **`src/components/common/`**: Reusable primitives (`AlertBanner.jsx`, `ConfirmDialog.jsx`, `EmptyState.jsx`, `LoadingSpinner.jsx`, `StatCard.jsx`, `StatusBadge.jsx`) styled via `Common.css`.
+- **`src/components/layout/`**: `Navbar.jsx` (public header links) and `Sidebar.jsx` (role-aware navigation links, user identity badge, mobile drawer toggle/close) with `Navbar.css` / `Sidebar.css`.
+- **`src/components/resources/`**: `ResourceCard.jsx` (active `Book Now` link or disabled `Unavailable` button when `!resource.isActive`) and `ResourceFormModal.jsx` (create/edit modal with client-side integer capacity and description length checks).
+- **`src/components/routing/`**: `GuestRoute.jsx`, `ProtectedRoute.jsx`, and `RoleRoute.jsx` enforcing unauthenticated vs authenticated and role-restricted navigation (`getDefaultRouteForRole`).
+- **`src/context/` & `src/hooks/`**: Separated cleanly into `authContext.js`, `AuthProvider.jsx`, and `useAuth.js` to satisfy `oxlint` fast-refresh/hook lint rules.
+- **`src/layouts/`**: `AuthLayout.jsx` (centered auth shell with `AuthWaves` background) and `DashboardLayout.jsx` (responsive persistent desktop sidebar + mobile drawer topbar at smaller viewports).
+- **`src/services/`**:
+  - `apiClient.js`: Configures Axios `baseURL` from `import.meta.env.VITE_API_URL || 'http://localhost:5000/api'`, injects `Authorization: Bearer <token>` from `localStorage` (`TOKEN_STORAGE_KEY = 'reservehub_token'`), and invokes `onUnauthorizedHandler` on HTTP `401` for non-credential endpoints.
+  - `authService.js`, `adminUserService.js`, `resourceService.js`, `bookingService.js`: Typed REST wrappers matching Phase 3–6 backend contracts (e.g., omitting `isActive` from `PATCH /resources/:id` and using `PATCH /resources/:id/status`; stripping `all` query filters and blank optional notes/rejection reasons).
+- **`src/utils/`**:
+  - `dateTime.js`: `getTodayIstDateString`, `formatIstDate`, `formatIstTimeSlot`, and `isBookingCancellable` implemented using fixed `Asia/Kolkata` (`UTC+05:30`) calculation and `Intl.DateTimeFormat(..., { timeZone: 'Asia/Kolkata' })`.
+  - `errorUtils.js`: `extractErrorMessage` and `extractFieldErrors` safely surfacing backend `errors[]`/`message` payloads or `ERR_NETWORK` messages.
+  - `resourceMeta.js`: Maps backend category keys to human labels and category imagery (`conference-room.svg` fallback for `conference-room`).
+- **`src/pages/`**: Route pages (`LandingPage`, `LoginPage`, `RegisterPage`, `UserDashboardPage`, `ResourcesPage`, `ResourceBookingPage`, `MyBookingsPage`, `AdminDashboardPage`, `AdminUsersPage`, `AdminResourcesPage`, `AdminBookingsPage`, `NotFoundPage`) with co-located plain CSS (`AuthPages.css`, `BookingPage.css`, `Dashboard.css`, `LandingPage.css`, `Resources.css`, `TablePages.css`, `AdminPages.css`).
+
+### Client Authentication, Routing & Workflows
+- **Session Restoration Flow:** On startup, `AuthProvider` initializes `isInitializing` when a stored JWT exists, calls `GET /api/auth/me` with `isMounted` guard, stores the verified DB-backed user in context, or clears `localStorage` via `clearSession` on verification failure. Route guards render a loading spinner while `isInitializing` is true to prevent premature redirects.
+- **User Booking Workflow:** Faculty and club heads browse active resources (`/resources`), filter by category or client-side search, inspect live 12-slot IST availability on `/resources/:id/book` (disabled `Past` and `Booked` states vs selectable `Available` slots), submit requests (`POST /api/bookings`), track `Admin note` feedback on `/my-bookings`, and cancel future `pending`/`approved` bookings with confirmation dialogs.
+- **Admin Management Workflow:** Admins review pending user/booking queues on `/admin/dashboard`, filter and approve/reject pending `faculty`/`club_head` accounts (`/admin/users`), create/edit/toggle resource availability (`/admin/resources`), and review booking requests (`/admin/bookings` — including independent non-blocking resource-filter warning/retry alerts and visible `409 Conflict` banners preserved on list refresh).
+- **Assessment Security Trade-off (`F4`):** Storing JWT Bearer tokens in `localStorage` is retained as an explicit SPA assessment trade-off (noted in `AuthProvider.jsx`) rather than migrating backend CORS/auth to `HttpOnly` cookies; production deployments should prefer `HttpOnly` cookies + CSRF protection or short-lived access tokens.
+- **Responsive Design & Verification:** Tested across desktop (`1280x800`) and mobile (`390x844`) viewports with responsive grids, scrollable `.table-wrapper` containers, mobile sidebar drawer navigation, and clean `oxlint` (`0` warnings, `0` errors across `43` files) and `vite build` output.
 
 ---
 
@@ -168,9 +187,9 @@ All booking and availability endpoints require `protect`:
   - `notFound`: Forwards unmatched routes (`404`) as `AppError` using `req.method` and `req.path` (without echoing query strings).
   - `errorHandler(err, req, res, next)`: Handles `res.headersSent` delegation, malformed JSON (`400`), Mongoose `ValidationError` (`400` with safe field errors), `CastError` (`400`), MongoDB duplicate-key `11000` (`409` with field names only), operational `AppError`, and unexpected `500` responses with credential-redacted server logs.
 
-### Planned Backend & Frontend Layers *(Phases 7–8 — Not Yet Implemented)*
+### Remaining Production-Hardening Layers *(Phases 8–10 — Not Yet Implemented)*
 
-- Client feature views/services (`client/src/pages/`, `client/src/services/`, `client/src/context/`) and production-hardening middleware (rate limiting, password-change token revocation) belong to Phases 7–8.
+- Production-hardening middleware (rate limiting, password-change token revocation, optional cookie-based auth hardening) and deployment belong to Phases 8–10.
 
 ---
 
@@ -237,17 +256,20 @@ All booking and availability endpoints require `protect`:
   - `admin.users.test.js` (`8` tests): Admin-only RBAC, listing/filtering (`faculty`/`club_head`), admin exclusion, detail lookup, approve + post-approval login/`/api/auth/me`, reject (with/without `rejectionReason`) + blocked login, unexpected field rejection (`400`), `409` invalid/repeated transitions, and concurrent approve/reject atomicity (`200` + `409`).
   - `resources.test.js` (`8` tests): RBAC across `/api/resources`, active-only non-admin listing vs. admin active+inactive listing, `category` and admin-only `isActive` filtering (`403` for non-admins), duplicate/malformed query rejection (`400`), non-admin `404` on inactive `:id`, creation/update validation, idempotent `PATCH /:id/status`, and DB integrity after failed/unauthorized writes.
   - `bookings.test.js` (`8` tests): RBAC across availability & `/api/bookings`, 12 IST slots (`08:00–20:00`), pending non-blocking vs. approved blocking availability, inactive resource handling (`404`/`400`), calendar/slot/operating-hours/future-slot validation, multi-user pending allowed vs. concurrent same-user duplicate pending rejected (`409`, 1 in DB), owner/admin view scoping without passwords, atomic concurrent approvals (`200` + `409`, 1 approved in DB), inactive-resource/past-slot approval guards, and owner-only cancellation freeing slots.
-- **Latest Verified Result:** **94 passed, 0 failed, 0 skipped** across **14 suites** (isolated `reservehub_test` DB, preserving/updating all Phase 1–5 tests plus `1` DB index integration test in `db.integration.test.js` and `8` Phase 6 tests in `bookings.test.js`).
-- **Live HTTP E2E & MongoDB Verification (`reservehub_e2e_verify`):** **16/16 live HTTP scenarios passed** via native `fetch` against a running `node server.js` instance on isolated `reservehub_e2e_verify` (`bookings` records, UTC/IST timestamps, ObjectId refs, reviewer metadata, zero approved duplicates, and both partial unique indexes verified).
-- **Frontend Verification:** `oxlint` (`0 warnings, 0 errors`) and `vite build` (`dist/` production bundle) passed cleanly.
+- **Latest Backend Automated Result:** **94 passed, 0 failed, 0 skipped** across **14 suites** (isolated `reservehub_test` DB, `28091.41ms`).
+- **Phase 7.9 Browser E2E Verification (`reservehub_phase7_e2e_verify`):** **46/46 scenarios passed** (`44` via genuine live backend interactions and `2` controlled proxy fixtures — Scenario `39` inactive `ResourceCard` rendering and Scenario `40` `/admin/bookings` resource-filter warning/Retry recovery) across desktop (`1280x800`) and mobile (`390x844`) viewports with `0` browser console errors and `0` uncaught page errors.
+- **Phase 6 Live HTTP E2E & MongoDB Verification (`reservehub_e2e_verify`):** **16/16 live HTTP scenarios passed** via native `fetch` against a running `node server.js` instance on isolated `reservehub_e2e_verify`.
+- **Frontend Verification:** `oxlint` (`0 warnings, 0 errors` across `43` files) and `vite build` (`2339` modules transformed in `1.95s`) passed cleanly.
 - **Manual Verification:** First **2 manual Postman checks** (resource availability and faculty booking creation) passed during Phase 6 manual walkthroughs. *(Earlier, 8 manual Postman groups + Compass verified Phase 5, 8 manual Postman checks + Compass verified Phase 4, and 10 manual Postman checks verified Phase 3 endpoints.)*
 
 ### Known Limitations & Deferred Production Hardening
 
+- **JWT Client Storage (`F4`):** Bearer tokens are persisted in `localStorage` (`reservehub_token`) for this assessment SPA phase; production hardening should migrate to `HttpOnly` cookies with CSRF protection.
 - **Cross-Collection Concurrency Window (Standalone MongoDB):** Standalone local MongoDB does not support multi-document replica-set transactions, leaving a narrow race window between verifying `resource.isActive` in `resources` and updating `Booking` in `bookings` if a resource is deactivated concurrently during booking approval.
 - **Automatic Booking Completion (Deferred):** Automatic background transitions of elapsed `approved` bookings to `completed` (cron/scheduled jobs) and notifications are deferred.
 - **Rate Limiting (Deferred):** Brute-force rate limiting on `/api/auth/login` and `/api/auth/register` is deferred to Phase 8 / production hardening.
 - **Password-Change Token Revocation (Deferred):** JWT invalidation upon password change (`passwordChangedAt` / `tokenVersion`) is deferred to production hardening.
+- **Resource Media Fallback:** `conference-room.svg` serves as the local SVG vector fallback for `conference-room` resources while the remaining 8 categories use `.jpg` photography.
 - **Local MongoDB Prerequisite:** Integration tests require MongoDB running on `127.0.0.1:27017` and temporarily create/drop `reservehub_test`.
 
 ---
@@ -260,6 +282,7 @@ All booking and availability endpoints require `protect`:
 - **Activity 4 ([docs/evidence/activity-04-review.md](file:///c:/Users/manas/OneDrive/Desktop/reservehub/docs/evidence/activity-04-review.md)):** Phase 4 review; initial broad review stopped incomplete with repetitive output after ~50,000 tokens (`6m 15s`), while a subsequent focused review reported `F1`–`F3` (all verified by Antigravity as already implemented or false positives, requiring no code changes).
 - **Activity 5 ([docs/reviews/activity-05-review.md](file:///c:/Users/manas/OneDrive/Desktop/reservehub/docs/reviews/activity-05-review.md)):** Phase 5 CodeZero review (`0` Critical, `0` High, `0` Medium, `2` Low); `L1` (duplicate resource names allowed) retained by design and `L2` (`AppError` status calculation) deferred; zero source code fixes required.
 - **Activity 6 ([docs/reviews/activity-06-review.md](file:///c:/Users/manas/OneDrive/Desktop/reservehub/docs/reviews/activity-06-review.md)):** Phase 6 CodeZero review (`11` findings: `7` false positives, `2` intentional design decisions, `2` confirmed defects `F5` and `F6`); added `{ userId: 1, resourceId: 1, startTime: 1 }` partial unique pending index (`Booking.js` + `11000` -> `409` in `bookingService.js`) and explicit `Promise.all([User.init(), Resource.init(), Booking.init()])` startup initialization (`server.js`).
+- **Activity 7 ([docs/reviews/activity-07-review.md](file:///c:/Users/manas/OneDrive/Desktop/reservehub/docs/reviews/activity-07-review.md)):** Phase 7 CodeZero frontend review (`0` Critical, `0` High, `1` Medium, `4` Low); accepted fixes `F1` (disabled `Unavailable` CTA for inactive `ResourceCard`) and `F2` (non-blocking warning banner with `Retry` in `AdminBookingsPage.jsx`) implemented, `F3` & `F5` rejected, and `F4` (`localStorage` JWT trade-off) deferred.
 
 ---
 
@@ -292,8 +315,7 @@ All booking and availability endpoints require `protect`:
 
 ## 8. Development Roadmap
 
-- **Phases 1, 2, 3, 4, 5, and 6 (Complete & Verified):** Foundation, environment/DB setup, revised models, centralized error handling, 15-resource & admin seeders, authentication & RBAC APIs, admin user approval management APIs, resource management APIs, booking & slot availability APIs, and 94 passing backend tests + 16 live E2E HTTP checks.
-- **Phase 7:** Frontend development
+- **Phases 1–7 (Complete & Verified):** Foundation, environment/DB setup, revised models, centralized error handling, 15-resource & admin seeders, authentication & RBAC APIs, admin user approval management APIs, resource management APIs, booking & slot availability APIs, complete React + Plain CSS frontend & integration, 94 passing backend tests, and 46/46 passing Phase 7.9 browser E2E scenarios.
 - **Phase 8:** Integration, security and testing
 - **Phase 9:** Deployment
 - **Phase 10:** Documentation and final submission

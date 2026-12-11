@@ -1,0 +1,66 @@
+.dashboard-shell {
+  min-height: 100vh;
+  background-color: var(--color-bg);
+  overflow-x: hidden;
+}
+
+.dashboard-mobile-bar {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--space-4);
+  height: 60px;
+  background-color: var(--color-navy);
+  color: var(--color-surface);
+  position: sticky;
+  top: 0;
+  z-index: 40;
+}
+
+.mobile-menu-btn {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: var(--color-surface);
+  border-radius: var(--radius-sm);
+  padding: 0.375rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sidebar-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background-color: rgba(23, 21, 43, 0.48);
+  z-index: 45;
+}
+
+.dashboard-main {
+  margin-left: var(--sidebar-width);
+  min-height: 100vh;
+  min-width: 0;
+  padding: var(--space-8);
+}
+
+.dashboard-content {
+  max-width: 1120px;
+  min-width: 0;
+  margin-inline: auto;
+}
+
+@media (max-width: 960px) {
+  .dashboard-mobile-bar {
+    display: flex;
+  }
+
+  .sidebar-backdrop.open {
+    display: block;
+  }
+
+  .dashboard-main {
+    margin-left: 0;
+    padding: var(--space-5) var(--space-4) var(--space-8);
+  }
+}
