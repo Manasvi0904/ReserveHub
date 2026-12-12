@@ -6,7 +6,21 @@ export const OPERATING_END_HOUR = 20;
 
 const IST_OFFSET_MINUTES = 5 * 60 + 30;
 const IST_OFFSET_MS = IST_OFFSET_MINUTES * 60 * 1000;
-const ONE_HOUR_MS = 60 * 60 * 1000;
+export const ONE_HOUR_MS = 60 * 60 * 1000;
+
+export const computeSlotStarts = (startTime, endTime) => {
+  const durationMs = endTime.getTime() - startTime.getTime();
+  if (durationMs <= 0 || durationMs % ONE_HOUR_MS !== 0) {
+    return [];
+  }
+
+  const slotCount = durationMs / ONE_HOUR_MS;
+  const slots = [];
+  for (let i = 0; i < slotCount; i += 1) {
+    slots.push(new Date(startTime.getTime() + i * ONE_HOUR_MS));
+  }
+  return slots;
+};
 
 const DATE_ONLY_REGEX = /^(\d{4})-(\d{2})-(\d{2})$/;
 const STRICT_ISO_REGEX =
@@ -97,8 +111,9 @@ export const parseStrictIsoTimestamp = (rawValue, fieldLabel) => {
   return parsed;
 };
 
-export const validateIstOneHourSlot = (startTime, endTime, { now = new Date() } = {}) => {
+export const validateIstBookingRange = (startTime, endTime, { now = new Date() } = {}) => {
   const istStart = new Date(startTime.getTime() + IST_OFFSET_MS);
+  const istEnd = new Date(endTime.getTime() + IST_OFFSET_MS);
 
   if (
     istStart.getUTCMinutes() !== 0 ||
@@ -111,14 +126,35 @@ export const validateIstOneHourSlot = (startTime, endTime, { now = new Date() } 
     );
   }
 
-  if (endTime.getTime() - startTime.getTime() !== ONE_HOUR_MS) {
-    throw new AppError('Booking slot duration must be exactly one hour', 400);
+  if (
+    istEnd.getUTCMinutes() !== 0 ||
+    istEnd.getUTCSeconds() !== 0 ||
+    istEnd.getUTCMilliseconds() !== 0
+  ) {
+    throw new AppError(
+      'Booking endTime must align to an exact hour in Asia/Kolkata',
+      400,
+    );
   }
 
+  const durationMs = endTime.getTime() - startTime.getTime();
+  if (durationMs <= 0) {
+    throw new AppError('Booking endTime must be strictly after startTime', 400);
+  }
+
+  if (durationMs % ONE_HOUR_MS !== 0) {
+    throw new AppError('Booking duration must be a whole number of hours', 400);
+  }
+
+  const hours = durationMs / ONE_HOUR_MS;
   const istStartHour = istStart.getUTCHours();
-  if (istStartHour < OPERATING_START_HOUR || istStartHour >= OPERATING_END_HOUR) {
+  if (
+    istStartHour < OPERATING_START_HOUR ||
+    istStartHour >= OPERATING_END_HOUR ||
+    istStartHour + hours > OPERATING_END_HOUR
+  ) {
     throw new AppError(
-      'Booking slots must fall within operating hours (08:00 to 20:00 Asia/Kolkata)',
+      'Booking slots must fall within operating hours (08:00 to 20:00 Asia/Kolkata) on the same date',
       400,
     );
   }

@@ -3,7 +3,9 @@ import Resource from '../models/Resource.js';
 import AppError from '../utils/AppError.js';
 import {
   BOOKING_TIMEZONE,
+  ONE_HOUR_MS,
   buildDailySlots,
+  computeSlotStarts,
   getIstOperatingDayBounds,
 } from '../utils/slotTime.js';
 
@@ -171,13 +173,13 @@ export const createBookingRequest = async ({
     throw new AppError('This time slot is already booked by an approved reservation', 409);
   }
 
-  // Service-level guard against duplicate pending requests; database partial unique index enforces concurrency.
+  // Service-level guard against overlapping duplicate pending requests; DB partial unique indexes enforce concurrency.
   const existingPending = await Booking.findOne({
     userId,
     resourceId,
     status: 'pending',
-    startTime,
-    endTime,
+    startTime: { $lt: endTime },
+    endTime: { $gt: startTime },
   })
     .select('_id')
     .lean();
@@ -189,6 +191,8 @@ export const createBookingRequest = async ({
     );
   }
 
+  const slotStarts = computeSlotStarts(startTime, endTime);
+
   let created;
   try {
     created = await Booking.create({
@@ -198,6 +202,7 @@ export const createBookingRequest = async ({
       endTime,
       purpose,
       status: 'pending',
+      ...(slotStarts.length > 0 ? { slotStarts } : {}),
     });
   } catch (error) {
     if ((error?.code ?? error?.cause?.code) === 11000) {
@@ -295,6 +300,11 @@ export const approveBooking = async ({ bookingId, adminId, adminNote }) => {
     throw new AppError('This time slot is already booked by an approved reservation', 409);
   }
 
+  const slotStarts = computeSlotStarts(
+    new Date(existing.startTime),
+    new Date(existing.endTime),
+  );
+
   let updated;
   try {
     updated = await Booking.findOneAndUpdate(
@@ -302,6 +312,7 @@ export const approveBooking = async ({ bookingId, adminId, adminNote }) => {
       {
         $set: {
           status: 'approved',
+          ...(slotStarts.length > 0 ? { slotStarts } : {}),
           reviewedBy: adminId,
           reviewedAt: new Date(),
           ...(adminNote ? { adminNote } : {}),
@@ -415,4 +426,63 @@ export const cancelBooking = async ({ bookingId, requesterId }) => {
     );
   }
   throw new AppError('Cannot cancel a booking that has already started or passed', 400);
+};
+
+export const backfillLegacyBookingSlotStarts = async () => {
+  const legacyBookings = await Booking.collection
+    .find({ slotStarts: { $exists: false } })
+    .project({ _id: 1, startTime: 1, endTime: 1 })
+    .toArray();
+
+  let updated = 0;
+  let skipped = 0;
+
+  for (const doc of legacyBookings) {
+    const startTime = doc.startTime instanceof Date ? doc.startTime : new Date(doc.startTime);
+    const endTime = doc.endTime instanceof Date ? doc.endTime : new Date(doc.endTime);
+
+    if (Number.isNaN(startTime.getTime()) || Number.isNaN(endTime.getTime())) {
+      skipped += 1;
+      continue;
+    }
+
+    const durationMs = endTime.getTime() - startTime.getTime();
+    if (durationMs <= 0 || durationMs % ONE_HOUR_MS !== 0 || durationMs / ONE_HOUR_MS > 24) {
+      skipped += 1;
+      continue;
+    }
+
+    const slotStarts = computeSlotStarts(startTime, endTime);
+    if (slotStarts.length === 0) {
+      skipped += 1;
+      continue;
+    }
+
+    try {
+      const result = await Booking.collection.updateOne(
+        { _id: doc._id, slotStarts: { $exists: false } },
+        { $set: { slotStarts } },
+      );
+      if (result.modifiedCount > 0) {
+        updated += 1;
+      } else {
+        skipped += 1;
+      }
+    } catch (error) {
+      if ((error?.code ?? error?.cause?.code) === 11000) {
+        skipped += 1;
+        console.warn(
+          `Skipped legacy slotStarts backfill for booking ${doc._id.toString()} due to duplicate-key conflict`,
+        );
+      } else {
+        throw error;
+      }
+    }
+  }
+
+  return {
+    scanned: legacyBookings.length,
+    updated,
+    skipped,
+  };
 };

@@ -38,6 +38,24 @@
   margin-bottom: var(--space-3);
 }
 
+.booking-slots-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-3);
+}
+
+.booking-slots-header .booking-step-title {
+  margin-bottom: var(--space-1);
+}
+
+.booking-slots-hint {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
 .slot-legend {
   display: flex;
   flex-wrap: wrap;

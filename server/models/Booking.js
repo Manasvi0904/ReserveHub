@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { computeSlotStarts, ONE_HOUR_MS } from '../utils/slotTime.js';
 
 export const BOOKING_STATUSES = [
   'pending',
@@ -67,11 +68,25 @@ const bookingSchema = new mongoose.Schema(
       trim: true,
       maxlength: [500, 'Admin note cannot exceed 500 characters'],
     },
+    slotStarts: {
+      type: [Date],
+      default: undefined,
+      select: false,
+    },
   },
   {
     timestamps: true,
   },
 );
+
+bookingSchema.pre('validate', function () {
+  if (isValidDate(this.startTime) && isValidDate(this.endTime)) {
+    const diffMs = this.endTime.getTime() - this.startTime.getTime();
+    if (diffMs > 0 && diffMs % ONE_HOUR_MS === 0 && diffMs / ONE_HOUR_MS <= 24) {
+      this.slotStarts = computeSlotStarts(this.startTime, this.endTime);
+    }
+  }
+});
 
 bookingSchema.index({ resourceId: 1, status: 1, startTime: 1, endTime: 1 });
 bookingSchema.index({ userId: 1, startTime: -1 });
@@ -87,6 +102,26 @@ bookingSchema.index(
   {
     unique: true,
     partialFilterExpression: { status: 'pending' },
+  },
+);
+bookingSchema.index(
+  { resourceId: 1, slotStarts: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      status: 'approved',
+      slotStarts: { $exists: true },
+    },
+  },
+);
+bookingSchema.index(
+  { userId: 1, resourceId: 1, slotStarts: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      status: 'pending',
+      slotStarts: { $exists: true },
+    },
   },
 );
 

@@ -24,6 +24,24 @@ export const formatIstDate = (isoValue) => {
   }).format(date);
 };
 
+const IST_TIME_FORMATTER = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Kolkata',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
+export const formatIstTime = (isoValue) => {
+  if (!isoValue) {
+    return '—';
+  }
+  const date = new Date(isoValue);
+  if (Number.isNaN(date.getTime())) {
+    return '—';
+  }
+  return IST_TIME_FORMATTER.format(date);
+};
+
 export const formatIstTimeSlot = (startIso, endIso) => {
   if (!startIso || !endIso) {
     return '—';
@@ -35,14 +53,7 @@ export const formatIstTimeSlot = (startIso, endIso) => {
     return '—';
   }
 
-  const formatter = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Kolkata',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
-
-  return `${formatter.format(start)} - ${formatter.format(end)} IST`;
+  return `${IST_TIME_FORMATTER.format(start)} - ${IST_TIME_FORMATTER.format(end)} IST`;
 };
 
 export const isBookingCancellable = (booking) => {

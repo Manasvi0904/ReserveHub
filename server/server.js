@@ -4,11 +4,13 @@ import connectDB from './config/db.js';
 import Booking from './models/Booking.js';
 import Resource from './models/Resource.js';
 import User from './models/User.js';
+import { backfillLegacyBookingSlotStarts } from './services/bookingService.js';
 
 const startServer = async () => {
   try {
     await connectDB();
     await Promise.all([User.init(), Resource.init(), Booking.init()]);
+    await backfillLegacyBookingSlotStarts();
 
     app.listen(env.port, () => {
       console.log(`ReserveHub server running in ${env.nodeEnv} mode on http://localhost:${env.port}`);

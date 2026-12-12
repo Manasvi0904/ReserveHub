@@ -15,11 +15,13 @@ const [
   { default: User },
   { default: Resource },
   { default: Booking },
+  { backfillLegacyBookingSlotStarts },
 ] = await Promise.all([
   import('../config/db.js'),
   import('../models/User.js'),
   import('../models/Resource.js'),
   import('../models/Booking.js'),
+  import('../services/bookingService.js'),
 ]);
 
 const SYNTHETIC_HASH = '$2b$10$syntheticTestHashOnlyNotARealPassword00000000000000000';
@@ -192,6 +194,27 @@ describe('MongoDB integration on isolated test database', () => {
       ),
       'Expected partial unique index for pending bookings on bookings collection',
     );
+    assert.ok(
+      bookingIndexes.some(
+        (idx) =>
+          idx.key?.resourceId === 1 &&
+          idx.key?.slotStarts === 1 &&
+          idx.unique === true &&
+          idx.partialFilterExpression?.status === 'approved',
+      ),
+      'Expected multikey partial unique index for overlapping approved bookings',
+    );
+    assert.ok(
+      bookingIndexes.some(
+        (idx) =>
+          idx.key?.userId === 1 &&
+          idx.key?.resourceId === 1 &&
+          idx.key?.slotStarts === 1 &&
+          idx.unique === true &&
+          idx.partialFilterExpression?.status === 'pending',
+      ),
+      'Expected multikey partial unique index for overlapping pending bookings',
+    );
   });
 
   it('rejects duplicate approved and duplicate same-user pending bookings with code 11000', async () => {
@@ -284,6 +307,32 @@ describe('MongoDB integration on isolated test database', () => {
         return true;
       },
     );
+
+    // Partially overlapping multi-hour approved bookings (06:00-08:00Z vs 07:00-09:00Z) -> 11000 via slotStarts
+    await Booking.create({
+      userId: firstUser._id,
+      resourceId: resource._id,
+      startTime: new Date('2026-12-26T06:00:00.000Z'),
+      endTime: new Date('2026-12-26T08:00:00.000Z'),
+      purpose: 'Two-hour approved block',
+      status: 'approved',
+    });
+
+    await assert.rejects(
+      () =>
+        Booking.create({
+          userId: secondUser._id,
+          resourceId: resource._id,
+          startTime: new Date('2026-12-26T07:00:00.000Z'),
+          endTime: new Date('2026-12-26T09:00:00.000Z'),
+          purpose: 'Partially overlapping approved block',
+          status: 'approved',
+        }),
+      (err) => {
+        assert.equal(err.code, 11000);
+        return true;
+      },
+    );
   });
 
   it('rejects duplicate user email with MongoDB duplicate key error code 11000', async () => {
@@ -305,6 +354,101 @@ describe('MongoDB integration on isolated test database', () => {
           role: 'faculty',
           institutionalId: 'FAC-902',
           department: 'Physics',
+        }),
+      (err) => {
+        assert.equal(err.code, 11000);
+        return true;
+      },
+    );
+  });
+
+  it('backfills slotStarts idempotently on legacy bookings without breaking unique constraints', async () => {
+    const [firstUser, secondUser, resource] = await Promise.all([
+      User.create({
+        name: 'Legacy Owner',
+        email: 'legacy1@college.edu',
+        password: SYNTHETIC_HASH,
+        role: 'faculty',
+        institutionalId: 'FAC-911',
+        department: 'Computer Science',
+        approvalStatus: 'approved',
+      }),
+      User.create({
+        name: 'Concurrent Challenger',
+        email: 'legacy2@college.edu',
+        password: SYNTHETIC_HASH,
+        role: 'club_head',
+        institutionalId: 'CLB-912',
+        department: 'Computer Science',
+        clubName: 'Legacy Club',
+        approvalStatus: 'approved',
+      }),
+      Resource.create({
+        name: 'Legacy Seminar Room',
+        description: 'Room for legacy booking migration testing',
+        category: 'seminar-hall',
+        capacity: 40,
+      }),
+    ]);
+
+    const now = new Date();
+    // Insert legacy single-hour documents without slotStarts directly via driver
+    await Booking.collection.insertMany([
+      {
+        userId: firstUser._id,
+        resourceId: resource._id,
+        startTime: new Date('2026-12-27T04:30:00.000Z'), // 10:00 IST
+        endTime: new Date('2026-12-27T05:30:00.000Z'), // 11:00 IST
+        purpose: 'Legacy approved single slot',
+        status: 'approved',
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        userId: firstUser._id,
+        resourceId: resource._id,
+        startTime: new Date('2026-12-27T07:30:00.000Z'), // 13:00 IST
+        endTime: new Date('2026-12-27T08:30:00.000Z'), // 14:00 IST
+        purpose: 'Legacy pending single slot',
+        status: 'pending',
+        createdAt: now,
+        updatedAt: now,
+      },
+    ]);
+
+    const firstRun = await backfillLegacyBookingSlotStarts();
+    assert.deepEqual(firstRun, { scanned: 2, updated: 2, skipped: 0 });
+
+    const secondRun = await backfillLegacyBookingSlotStarts();
+    assert.deepEqual(secondRun, { scanned: 0, updated: 0, skipped: 0 });
+
+    // Backfilled legacy approved booking now blocks overlapping multi-hour approved insert via 11000
+    await assert.rejects(
+      () =>
+        Booking.create({
+          userId: secondUser._id,
+          resourceId: resource._id,
+          startTime: new Date('2026-12-27T03:30:00.000Z'), // 09:00 IST
+          endTime: new Date('2026-12-27T05:30:00.000Z'), // 11:00 IST
+          purpose: 'Overlapping multi-hour approved conflict',
+          status: 'approved',
+        }),
+      (err) => {
+        assert.equal(err.code, 11000);
+        return true;
+      },
+    );
+
+    // Backfilled legacy pending booking blocks same-user overlapping pending multi-hour insert via 11000
+    await assert.rejects(
+      () =>
+        Booking.create({
+          userId: firstUser._id,
+          resourceId: resource._id,
+          startTime: new Date('2026-12-27T06:30:00.000Z'), // 12:00 IST
+          endTime: new Date('2026-12-27T08:30:00.000Z'), // 14:00 IST
+          purpose: 'Overlapping pending duplicate conflict',
+          status: 'pending',
         }),
       (err) => {
         assert.equal(err.code, 11000);

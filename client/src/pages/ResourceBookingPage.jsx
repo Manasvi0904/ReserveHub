@@ -6,7 +6,7 @@ import LoadingSpinner from '../components/common/LoadingSpinner.jsx';
 import StatusBadge from '../components/common/StatusBadge.jsx';
 import * as bookingService from '../services/bookingService.js';
 import * as resourceService from '../services/resourceService.js';
-import { getTodayIstDateString } from '../utils/dateTime.js';
+import { formatIstTime, formatIstTimeSlot, getTodayIstDateString } from '../utils/dateTime.js';
 import { extractErrorMessage } from '../utils/errorUtils.js';
 import { getCategoryImage, getCategoryLabel } from '../utils/resourceMeta.js';
 import './BookingPage.css';
@@ -18,7 +18,8 @@ function ResourceBookingPage() {
   const [resource, setResource] = useState(null);
   const [selectedDate, setSelectedDate] = useState(minDate);
   const [slots, setSlots] = useState([]);
-  const [selectedSlot, setSelectedSlot] = useState(null);
+  const [selectedSlotIndices, setSelectedSlotIndices] = useState([]);
+  const [selectionError, setSelectionError] = useState('');
   const [purpose, setPurpose] = useState('');
 
   const [isLoadingResource, setIsLoadingResource] = useState(true);
@@ -112,20 +113,110 @@ function ResourceBookingPage() {
     };
   }, [id, selectedDate, pageError, isLoadingResource, hasLoadedResource]);
 
+  const bookingRange = (() => {
+    if (selectedSlotIndices.length === 0) {
+      return null;
+    }
+
+    const firstSlot = slots[selectedSlotIndices[0]];
+    const lastSlot = slots[selectedSlotIndices[selectedSlotIndices.length - 1]];
+    if (!firstSlot || !lastSlot) {
+      return null;
+    }
+
+    return {
+      startTime: firstSlot.startTime,
+      endTime: lastSlot.endTime,
+      hours: selectedSlotIndices.length,
+    };
+  })();
+
   const handleDateChange = (nextDate) => {
-    setSelectedSlot(null);
+    setSelectedSlotIndices([]);
+    setSelectionError('');
     setSlotsError('');
     setIsLoadingSlots(true);
     setSelectedDate(nextDate);
+  };
+
+  const handleSlotToggle = (slotIndex) => {
+    const clickedSlot = slots[slotIndex];
+    if (!clickedSlot || !clickedSlot.isAvailable) {
+      return;
+    }
+
+    setSubmitError('');
+
+    if (selectedSlotIndices.length === 0) {
+      setSelectedSlotIndices([slotIndex]);
+      setSelectionError('');
+      return;
+    }
+
+    const firstIndex = selectedSlotIndices[0];
+    const lastIndex = selectedSlotIndices[selectedSlotIndices.length - 1];
+
+    if (selectedSlotIndices.includes(slotIndex)) {
+      if (selectedSlotIndices.length === 1) {
+        setSelectedSlotIndices([]);
+        setSelectionError('');
+        return;
+      }
+
+      if (slotIndex === firstIndex) {
+        setSelectedSlotIndices(selectedSlotIndices.slice(1));
+        setSelectionError('');
+        return;
+      }
+
+      if (slotIndex === lastIndex) {
+        setSelectedSlotIndices(selectedSlotIndices.slice(0, -1));
+        setSelectionError('');
+        return;
+      }
+
+      setSelectionError(
+        'Selected time slots must remain consecutive. Deselect from the start or end, or clear your selection.',
+      );
+      return;
+    }
+
+    if (slotIndex === firstIndex - 1) {
+      const nextFirstSlot = slots[firstIndex];
+      if (new Date(clickedSlot.endTime).getTime() === new Date(nextFirstSlot.startTime).getTime()) {
+        setSelectedSlotIndices([slotIndex, ...selectedSlotIndices]);
+        setSelectionError('');
+        return;
+      }
+    }
+
+    if (slotIndex === lastIndex + 1) {
+      const prevLastSlot = slots[lastIndex];
+      if (new Date(prevLastSlot.endTime).getTime() === new Date(clickedSlot.startTime).getTime()) {
+        setSelectedSlotIndices([...selectedSlotIndices, slotIndex]);
+        setSelectionError('');
+        return;
+      }
+    }
+
+    setSelectionError(
+      'Please select consecutive available time slots. Clear your current selection to choose a different range.',
+    );
+  };
+
+  const handleClearSlots = () => {
+    setSelectedSlotIndices([]);
+    setSelectionError('');
   };
 
   const handleSubmit = async (event) => {
     event.preventDefault();
     setSubmitError('');
     setSubmitSuccess('');
+    setSelectionError('');
 
-    if (!selectedSlot) {
-      setSubmitError('Please select an available one-hour time slot.');
+    if (!bookingRange) {
+      setSubmitError('Please select one or more consecutive available time slots.');
       return;
     }
 
@@ -143,20 +234,21 @@ function ResourceBookingPage() {
     try {
       const response = await bookingService.createBooking({
         resourceId: id,
-        startTime: selectedSlot.startTime,
-        endTime: selectedSlot.endTime,
+        startTime: bookingRange.startTime,
+        endTime: bookingRange.endTime,
         purpose: trimmedPurpose,
       });
 
+      const hourLabel = bookingRange.hours === 1 ? '1 hour' : `${bookingRange.hours} hours`;
       setSubmitSuccess(
-        `${response.message || 'Booking request submitted successfully.'} Selected slot (${selectedSlot.label} IST) is pending administrator approval.`,
+        `${response.message || 'Booking request submitted successfully.'} Selected time (${formatIstTimeSlot(bookingRange.startTime, bookingRange.endTime)}, ${hourLabel}) is pending administrator approval.`,
       );
       setPurpose('');
-      setSelectedSlot(null);
+      setSelectedSlotIndices([]);
       await fetchAvailability(selectedDate);
     } catch (err) {
       setSubmitError(extractErrorMessage(err, 'Failed to submit booking request.'));
-      setSelectedSlot(null);
+      setSelectedSlotIndices([]);
       await fetchAvailability(selectedDate);
     } finally {
       setIsSubmitting(false);
@@ -269,7 +361,32 @@ function ResourceBookingPage() {
             </div>
 
             <div>
-              <h3 className="booking-step-title">Select One-Hour Time Slot</h3>
+              <div className="booking-slots-header">
+                <div>
+                  <h3 className="booking-step-title">Select Time Slots</h3>
+                  <p className="booking-slots-hint">
+                    Choose one or more consecutive available one-hour slots.
+                  </p>
+                </div>
+                {selectedSlotIndices.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={handleClearSlots}
+                  >
+                    Clear selection
+                  </button>
+                )}
+              </div>
+
+              {selectionError && (
+                <AlertBanner
+                  variant="warning"
+                  message={selectionError}
+                  onClose={() => setSelectionError('')}
+                  className="mb-4"
+                />
+              )}
 
               <div className="slot-legend" aria-label="Slot status legend">
                 <span className="legend-item">
@@ -300,8 +417,8 @@ function ResourceBookingPage() {
                 <LoadingSpinner label="Checking slot availability..." />
               ) : (
                 <div className="slots-grid" role="group" aria-label="Available time slots">
-                  {slots.map((slot) => {
-                    const isSelected = selectedSlot?.startTime === slot.startTime;
+                  {slots.map((slot, index) => {
+                    const isSelected = selectedSlotIndices.includes(index);
                     let stateClass = 'slot-btn-open';
                     let stateLabel = 'Available';
 
@@ -321,7 +438,7 @@ function ResourceBookingPage() {
                         key={slot.startTime}
                         type="button"
                         disabled={!slot.isAvailable}
-                        onClick={() => setSelectedSlot(slot)}
+                        onClick={() => handleSlotToggle(index)}
                         className={`slot-btn ${stateClass}`}
                         aria-pressed={isSelected}
                       >
@@ -364,9 +481,23 @@ function ResourceBookingPage() {
                 <span className="summary-val">{selectedDate || '—'}</span>
               </div>
               <div className="summary-row">
-                <span className="summary-label">Time Slot</span>
+                <span className="summary-label">Start Time</span>
                 <span className="summary-val">
-                  {selectedSlot ? `${selectedSlot.label} IST` : 'No slot selected'}
+                  {bookingRange ? `${formatIstTime(bookingRange.startTime)} IST` : 'No slot selected'}
+                </span>
+              </div>
+              <div className="summary-row">
+                <span className="summary-label">End Time</span>
+                <span className="summary-val">
+                  {bookingRange ? `${formatIstTime(bookingRange.endTime)} IST` : '—'}
+                </span>
+              </div>
+              <div className="summary-row">
+                <span className="summary-label">Total Duration</span>
+                <span className="summary-val">
+                  {bookingRange
+                    ? `${bookingRange.hours} ${bookingRange.hours === 1 ? 'hour' : 'hours'}`
+                    : '—'}
                 </span>
               </div>
               <div className="summary-row">
@@ -378,7 +509,7 @@ function ResourceBookingPage() {
             <button
               type="submit"
               className="btn btn-primary btn-full"
-              disabled={isSubmitting || isLoadingSlots || !selectedSlot}
+              disabled={isSubmitting || isLoadingSlots || !bookingRange}
             >
               <CalendarClock size={17} aria-hidden="true" />
               <span>

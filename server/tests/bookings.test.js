@@ -21,6 +21,7 @@ const [
   { default: Resource },
   { default: User },
   { getIstDateString },
+  { backfillLegacyBookingSlotStarts },
 ] = await Promise.all([
   import('../app.js'),
   import('../config/db.js'),
@@ -28,6 +29,7 @@ const [
   import('../models/Resource.js'),
   import('../models/User.js'),
   import('../utils/slotTime.js'),
+  import('../services/bookingService.js'),
 ]);
 
 const startServer = (expressApp) =>
@@ -402,8 +404,14 @@ describe('Booking management API (/api/bookings & /api/resources/:id/availabilit
       {
         resourceId: labId,
         startTime: `${targetDate}T09:00:00+05:30`,
-        endTime: `${targetDate}T11:00:00+05:30`,
-        purpose: 'Two-hour duration',
+        endTime: `${targetDate}T10:30:00+05:30`,
+        purpose: 'Non-integer hour duration',
+      },
+      {
+        resourceId: labId,
+        startTime: `${targetDate}T19:00:00+05:30`,
+        endTime: `${targetDate}T21:00:00+05:30`,
+        purpose: 'Exceeds 20:00 IST operating hours',
       },
       {
         resourceId: labId,
@@ -827,5 +835,286 @@ describe('Booking management API (/api/bookings & /api/resources/:id/availabilit
       },
     );
     assert.equal(reCancelRes.status, 409);
+  });
+
+  it('supports consecutive multi-hour bookings, prevents partial overlap conflicts, and releases all slots on cancel', async () => {
+    const multiDate = futureIstDate(10);
+    const labId = activeLab._id.toString();
+
+    // Faculty submits 3-hour booking (09:00-12:00 IST) -> 201
+    const facultyRangeRes = await fetch(`${baseUrl}/api/bookings`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${facultyToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        resourceId: labId,
+        startTime: `${multiDate}T09:00:00+05:30`,
+        endTime: `${multiDate}T12:00:00+05:30`,
+        purpose: 'Three-hour Practical Workshop',
+      }),
+    });
+    assert.equal(facultyRangeRes.status, 201);
+    const facultyRangeBody = await facultyRangeRes.json();
+    assert.equal(facultyRangeBody.booking.status, 'pending');
+
+    // Same faculty cannot submit overlapping pending request (10:00-11:00 IST) -> 409
+    const sameUserOverlapRes = await fetch(`${baseUrl}/api/bookings`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${facultyToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        resourceId: labId,
+        startTime: `${multiDate}T10:00:00+05:30`,
+        endTime: `${multiDate}T11:00:00+05:30`,
+        purpose: 'Overlapping pending test',
+      }),
+    });
+    assert.equal(sameUserOverlapRes.status, 409);
+
+    // Club head submits overlapping 2-hour pending request (10:00-12:00 IST) -> 201
+    const clubRangeRes = await fetch(`${baseUrl}/api/bookings`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${clubHeadToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        resourceId: labId,
+        startTime: `${multiDate}T10:00:00+05:30`,
+        endTime: `${multiDate}T12:00:00+05:30`,
+        purpose: 'Club Hackathon Prep',
+      }),
+    });
+    assert.equal(clubRangeRes.status, 201);
+    const clubRangeBody = await clubRangeRes.json();
+
+    // Concurrent approval of partially overlapping multi-hour bookings -> one 200, one 409
+    const [approveRes1, approveRes2] = await Promise.all([
+      fetch(`${baseUrl}/api/bookings/${facultyRangeBody.booking.id}/approve`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ adminNote: 'Approved 3-hour workshop' }),
+      }),
+      fetch(`${baseUrl}/api/bookings/${clubRangeBody.booking.id}/approve`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ adminNote: 'Concurrent 2-hour approval' }),
+      }),
+    ]);
+    assert.deepEqual([approveRes1.status, approveRes2.status].sort((a, b) => a - b), [200, 409]);
+
+    const approvedBookingId =
+      approveRes1.status === 200 ? facultyRangeBody.booking.id : clubRangeBody.booking.id;
+    const approvedStartHour = approveRes1.status === 200 ? 9 : 10;
+
+    // All covered slots are unavailable, adjacent 12:00 slot stays open
+    const availRes = await fetch(
+      `${baseUrl}/api/resources/${labId}/availability?date=${multiDate}`,
+      { headers: { Authorization: `Bearer ${facultyToken}` } },
+    );
+    assert.equal(availRes.status, 200);
+    const availBody = await availRes.json();
+    for (let hour = approvedStartHour; hour < 12; hour += 1) {
+      assert.equal(availBody.slots.find((s) => s.startHour === hour).isAvailable, false);
+    }
+    assert.equal(availBody.slots.find((s) => s.startHour === 12).isAvailable, true);
+
+    // Overlapping future booking attempt (11:00-13:00 IST) -> 409
+    const overlapPostRes = await fetch(`${baseUrl}/api/bookings`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${facultyToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        resourceId: labId,
+        startTime: `${multiDate}T11:00:00+05:30`,
+        endTime: `${multiDate}T13:00:00+05:30`,
+        purpose: 'Should fail on partially approved range',
+      }),
+    });
+    assert.equal(overlapPostRes.status, 409);
+
+    // Cancelling the approved multi-hour booking frees all covered slots
+    const cancelToken = approveRes1.status === 200 ? facultyToken : clubHeadToken;
+    const cancelMultiRes = await fetch(
+      `${baseUrl}/api/bookings/${approvedBookingId}/cancel`,
+      {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${cancelToken}` },
+      },
+    );
+    assert.equal(cancelMultiRes.status, 200);
+
+    const availAfterCancelRes = await fetch(
+      `${baseUrl}/api/resources/${labId}/availability?date=${multiDate}`,
+      { headers: { Authorization: `Bearer ${facultyToken}` } },
+    );
+    const availAfterCancelBody = await availAfterCancelRes.json();
+    for (let hour = 9; hour < 12; hour += 1) {
+      assert.equal(
+        availAfterCancelBody.slots.find((s) => s.startHour === hour).isAvailable,
+        true,
+      );
+    }
+
+    // Admin can reject a multi-hour booking
+    const rejectableRes = await fetch(`${baseUrl}/api/bookings`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${clubHeadToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        resourceId: labId,
+        startTime: `${multiDate}T14:00:00+05:30`,
+        endTime: `${multiDate}T16:00:00+05:30`,
+        purpose: 'Two-hour Coding Meetup',
+      }),
+    });
+    assert.equal(rejectableRes.status, 201);
+    const rejectableBody = await rejectableRes.json();
+
+    const rejectRes = await fetch(
+      `${baseUrl}/api/bookings/${rejectableBody.booking.id}/reject`,
+      {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ adminNote: 'Scheduled maintenance window' }),
+      },
+    );
+    assert.equal(rejectRes.status, 200);
+    const rejectBody = await rejectRes.json();
+    assert.equal(rejectBody.booking.status, 'rejected');
+  });
+
+  it('maintains backward compatibility with legacy single-hour bookings missing slotStarts', async () => {
+    const legacyDate = futureIstDate(12);
+    const labId = activeLab._id.toString();
+    const approvedSlot = buildIstSlot(legacyDate, 10);
+    const pendingSlot = buildIstSlot(legacyDate, 14);
+    const now = new Date();
+
+    const insertResult = await Booking.collection.insertMany([
+      {
+        userId: facultyUser._id,
+        resourceId: activeLab._id,
+        startTime: new Date(approvedSlot.startTime),
+        endTime: new Date(approvedSlot.endTime),
+        purpose: 'Legacy Approved Session',
+        status: 'approved',
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        userId: clubHeadUser._id,
+        resourceId: activeLab._id,
+        startTime: new Date(pendingSlot.startTime),
+        endTime: new Date(pendingSlot.endTime),
+        purpose: 'Legacy Pending Session',
+        status: 'pending',
+        createdAt: now,
+        updatedAt: now,
+      },
+    ]);
+
+    const legacyApprovedId = insertResult.insertedIds[0].toString();
+    const legacyPendingId = insertResult.insertedIds[1].toString();
+
+    // Availability & overlapping multi-hour submission reject legacy approved slot immediately
+    const availRes = await fetch(
+      `${baseUrl}/api/resources/${labId}/availability?date=${legacyDate}`,
+      { headers: { Authorization: `Bearer ${facultyToken}` } },
+    );
+    assert.equal(availRes.status, 200);
+    const availBody = await availRes.json();
+    assert.equal(availBody.slots.find((s) => s.startHour === 10).isAvailable, false);
+    assert.equal(availBody.slots.find((s) => s.startHour === 9).isAvailable, true);
+
+    const overlapPostRes = await fetch(`${baseUrl}/api/bookings`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${clubHeadToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        resourceId: labId,
+        startTime: `${legacyDate}T09:00:00+05:30`,
+        endTime: `${legacyDate}T11:00:00+05:30`,
+        purpose: 'Overlaps legacy approved session',
+      }),
+    });
+    assert.equal(overlapPostRes.status, 409);
+
+    // Backfill populates slotStarts idempotently without modifying existing non-slot fields
+    const backfillRes = await backfillLegacyBookingSlotStarts();
+    assert.equal(backfillRes.updated, 2);
+
+    // Concurrent approval between legacy 1h pending (14:00-15:00) and new 2h pending (13:00-15:00)
+    const multiPendingRes = await fetch(`${baseUrl}/api/bookings`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${facultyToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        resourceId: labId,
+        startTime: `${legacyDate}T13:00:00+05:30`,
+        endTime: `${legacyDate}T15:00:00+05:30`,
+        purpose: 'New multi-hour competing with legacy pending',
+      }),
+    });
+    assert.equal(multiPendingRes.status, 201);
+    const multiPendingBody = await multiPendingRes.json();
+
+    const [approveLegacyRes, approveMultiRes] = await Promise.all([
+      fetch(`${baseUrl}/api/bookings/${legacyPendingId}/approve`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ adminNote: 'Concurrent legacy approve' }),
+      }),
+      fetch(`${baseUrl}/api/bookings/${multiPendingBody.booking.id}/approve`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ adminNote: 'Concurrent multi-hour approve' }),
+      }),
+    ]);
+    assert.deepEqual(
+      [approveLegacyRes.status, approveMultiRes.status].sort((a, b) => a - b),
+      [200, 409],
+    );
+
+    // Cancelling legacy approved booking releases slot cleanly
+    const cancelLegacyRes = await fetch(`${baseUrl}/api/bookings/${legacyApprovedId}/cancel`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${facultyToken}` },
+    });
+    assert.equal(cancelLegacyRes.status, 200);
+
+    const availAfterCancel = await fetch(
+      `${baseUrl}/api/resources/${labId}/availability?date=${legacyDate}`,
+      { headers: { Authorization: `Bearer ${facultyToken}` } },
+    );
+    const availAfterCancelBody = await availAfterCancel.json();
+    assert.equal(availAfterCancelBody.slots.find((s) => s.startHour === 10).isAvailable, true);
   });
 });

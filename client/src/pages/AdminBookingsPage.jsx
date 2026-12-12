@@ -449,16 +449,6 @@ function AdminBookingsPage() {
                 </div>
               )}
             </div>
-
-            <div className="modal-actions">
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setDetailBooking(null)}
-              >
-                Close
-              </button>
-            </div>
           </div>
         </div>
       )}
@@ -473,7 +463,7 @@ function AdminBookingsPage() {
         message={
           reviewAction?.type === 'approve'
             ? `Approve ${reviewAction.booking.user?.name || 'this user'}'s reservation for ${reviewAction.booking.resource?.name || 'the resource'} on ${formatIstDate(reviewAction.booking.startTime)} (${formatIstTimeSlot(reviewAction.booking.startTime, reviewAction.booking.endTime)})?`
-            : `Reject ${reviewAction?.booking?.user?.name || 'this user'}'s reservation for ${reviewAction?.booking?.resource?.name || 'the resource'} on ${formatIstDate(reviewAction?.booking?.startTime)}?`
+            : `Reject ${reviewAction?.booking?.user?.name || 'this user'}'s reservation for ${reviewAction?.booking?.resource?.name || 'the resource'} on ${formatIstDate(reviewAction?.booking?.startTime)} (${formatIstTimeSlot(reviewAction?.booking?.startTime, reviewAction?.booking?.endTime)})?`
         }
         confirmLabel={
           reviewAction?.type === 'approve' ? 'Approve Booking' : 'Reject Booking'

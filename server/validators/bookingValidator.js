@@ -5,7 +5,7 @@ import {
   getIstDateString,
   parseIstDateString,
   parseStrictIsoTimestamp,
-  validateIstOneHourSlot,
+  validateIstBookingRange,
 } from '../utils/slotTime.js';
 
 const ALLOWED_BOOKING_STATUSES = new Set(BOOKING_STATUSES);
@@ -106,7 +106,7 @@ export const validateCreateBooking = (req, _res, next) => {
     const startTime = parseStrictIsoTimestamp(body.startTime, 'startTime');
     const endTime = parseStrictIsoTimestamp(body.endTime, 'endTime');
 
-    validateIstOneHourSlot(startTime, endTime);
+    validateIstBookingRange(startTime, endTime);
 
     if (typeof body.purpose !== 'string') {
       throw new AppError('Booking purpose must be a valid string', 400);

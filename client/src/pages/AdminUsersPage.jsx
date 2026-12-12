@@ -366,16 +366,6 @@ function AdminUsersPage() {
                 </div>
               )}
             </div>
-
-            <div className="modal-actions">
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setDetailUser(null)}
-              >
-                Close
-              </button>
-            </div>
           </div>
         </div>
       )}

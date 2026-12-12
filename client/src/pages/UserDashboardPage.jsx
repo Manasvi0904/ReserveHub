@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react';
 import {
-  Building2,
-  CalendarCheck,
   CalendarDays,
   CheckCircle2,
   Clock,
@@ -94,22 +92,6 @@ function UserDashboardPage() {
             />
             <StatCard label="Pending Bookings" value={pendingCount} icon={Clock} tone="amber" />
             <StatCard label="Rejected Bookings" value={rejectedCount} icon={XCircle} tone="red" />
-          </section>
-
-          <section className="card section-card dashboard-section">
-            <div className="section-card-header">
-              <h2 className="section-card-title">Quick Actions</h2>
-            </div>
-            <div className="quick-actions-row">
-              <Link to="/resources" className="btn btn-primary">
-                <Building2 size={17} aria-hidden="true" />
-                <span>Browse Resources</span>
-              </Link>
-              <Link to="/my-bookings" className="btn btn-outline">
-                <CalendarCheck size={17} aria-hidden="true" />
-                <span>My Bookings</span>
-              </Link>
-            </div>
           </section>
 
           <section className="card section-card">

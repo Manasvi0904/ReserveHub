@@ -235,6 +235,20 @@ describe('Booking model schema validation', () => {
           partialFilterExpression: { status: 'pending' },
         },
       ],
+      [
+        { resourceId: 1, slotStarts: 1 },
+        {
+          unique: true,
+          partialFilterExpression: { status: 'approved', slotStarts: { $exists: true } },
+        },
+      ],
+      [
+        { userId: 1, resourceId: 1, slotStarts: 1 },
+        {
+          unique: true,
+          partialFilterExpression: { status: 'pending', slotStarts: { $exists: true } },
+        },
+      ],
     ]);
   });
 });
