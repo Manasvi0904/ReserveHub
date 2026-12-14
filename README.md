@@ -2,6 +2,24 @@
 
 **ReserveHub** is a full-stack MERN **college resource reservation and approval management system** built for scheduling shared institutional resources (meeting rooms, conference rooms, study rooms for placement training, laboratories, seminar halls, auditoriums, classrooms, equipment, and multipurpose spaces), checking daily and weekly availability, receiving smart alternative slot suggestions, and coordinating single-level administrator approvals.
 
+## Table of Contents
+
+- [Problem Statement](#problem-statement)
+- [Proposed Solution](#proposed-solution)
+- [Implementation Status & Scope](#implementation-status--scope)
+- [Core & Advanced Features](#core--advanced-features)
+- [Application Architecture](#application-architecture)
+- [Technology Stack](#technology-stack)
+- [Project Structure](#project-structure)
+- [Local Setup & Running Instructions](#local-setup--running-instructions)
+- [How to Use ReserveHub](#how-to-use-reservehub)
+- [User Roles & Frontend Routes](#user-roles--frontend-routes)
+- [API Overview](#api-overview)
+- [Testing & Verification Summary](#testing--verification-summary)
+- [Code0 Development Experience](#code0-development-experience)
+- [Known Limitations](#known-limitations)
+- [Application Screenshots](#application-screenshots)
+
 ## Problem Statement
 
 Colleges and academic institutions share limited rooms, labs, and equipment across faculty, student clubs, and administrative teams. Spreadsheets and manual registers create:
@@ -38,90 +56,23 @@ ReserveHub centralizes account verification, resource visibility, and booking ap
 - **Weekly Resource Availability Calendar (`/resources/:id/book` Weekly View):** Monday–Sunday (`7` days × `12` IST slots) availability grid powered by a single weekly `approved`-bookings query, `Previous Week` / `Today` / `Next Week` controls, Available/Booked/Past color legend, and one-click handoff into Daily View preserving booking purpose.
 - **Smart Alternative Slot Suggestions (`Find Alternative Slots`):** Ranks up to `3` open consecutive blocks matching exact requested duration (`1–8` hours) on the chosen date first (sorted by closest start hour, then earlier hour) and across the next `7` days. Triggers manually or **automatically on `HTTP 409` booking conflicts** while preserving attempted inputs and revalidating daily availability on click.
 
-## Application Screenshots
+## Application Architecture
 
-### 1. Landing Page
-Public overview introducing ReserveHub's role-verified campus scheduling and approval workflow.
+ReserveHub follows a layered MERN client–server architecture where a React + Vite SPA communicates over Axios (`Authorization: Bearer <jwt>`) with an Express 5 REST API organized cleanly into routes, auth/rate-limit middleware, validators, controllers, business-logic services, and Mongoose models backed by local MongoDB. Full architectural details, schemas, indexes, and security controls are documented in [docs/architecture.md](docs/architecture.md).
 
-![ReserveHub landing page with hero calendar illustration and scheduling workflow overview](docs/screenshots/01-landing-page.png)
-
-### 2. Account Registration
-Public signup for Faculty and Club Heads (`clubName` required for club heads) submitting `pending` requests for admin review.
-
-![Club Head registration form displaying role selection, institutional metadata, and masked password input](docs/screenshots/02-registration.png)
-
-### 3. Faculty & Club Head Dashboard
-Personal booking status metrics positioned cleanly above recent reservation activity.
-
-![Faculty dashboard displaying booking status summary cards and recent reservations](docs/screenshots/03-user-dashboard.png)
-
-### 4. Active Resource Catalog
-Searchable active campus resource catalog displaying capacities, categories, and direct booking entry points.
-
-![Resource catalog showing campus spaces, capacities, categories, search bar, and booking buttons](docs/screenshots/04-resource-catalog.png)
-
-### 5. Daily Consecutive Multi-Hour Booking
-Fixed `08:00–20:00` IST slots supporting `1–8` consecutive hours, live duration calculation, purpose entry, and submission.
-
-![Daily availability grid showing booked slots, three consecutive selected hours, booking purpose, and summary](docs/screenshots/05-daily-booking.png)
-
-### 6. Weekly Resource Availability Calendar
-Seven-day (`Monday–Sunday`) availability view with week navigation, status legend, and one-click Daily View handoff.
-
-![Monday-to-Sunday weekly availability matrix displaying green available, red booked, and grey past slots](docs/screenshots/06-weekly-calendar.png)
-
-### 7. Smart Alternative Slot Suggestions
-Ranked same-day and 7-day lookahead alternative open time windows for preferred durations (`1–8` hours).
-
-![Daily booked slot view alongside Find Alternative Slots displaying three ranked open time ranges](docs/screenshots/07-alternative-slots.png)
-
-### 8. My Bookings & Self-Service Cancellation
-Personal reservation history with status filters, administrator notes, and owner-only cancellation controls.
-
-![My Bookings table showing filter tabs, status badges, admin notes, and cancel buttons](docs/screenshots/08-my-bookings.png)
-
-### 9. Admin Analytics Dashboard
-Live MongoDB-backed KPIs, resource totals, booking status distribution across all five statuses, and Top 5 booked resources.
-
-![Admin dashboard displaying KPI totals, Quick Actions, booking status distribution, and top five resource bars](docs/screenshots/09-admin-dashboard.png)
-
-### 10. User Approval Management
-Single-level administrator review queue to inspect, approve, or reject institutional Faculty and Club Head registrations.
-
-![User approval management table listing pending, approved, and rejected faculty and club head accounts](docs/screenshots/10-user-approval.png)
-
-### 11. Resource Management
-Admin interface for adding facilities, updating details, and toggling active/inactive visibility across `9` categories.
-
-![Manage Resources admin table displaying active facilities, inactive Maintenance Room, edit, and status toggles](docs/screenshots/11-resource-management.png)
-
-### 12. Review & Approve Bookings
-Centralized booking review queue enforcing atomic conflict protection against overlapping approved reservations.
-
-![Review Bookings table with status filters, requester details, and approve or reject controls](docs/screenshots/12-booking-approval.png)
-
-## How to Use ReserveHub
-
-1. **Register an Account (`/register`):** Choose **Faculty** or **Club Head**, enter institutional details (`clubName` required for club heads), and submit. New accounts remain `pending`.
-2. **Approve the Account (`/admin/users`):** Log in as an administrator, open **Users**, review pending registrations, and click **Approve** (or **Reject** with an optional reason).
-3. **Browse Active Resources (`/resources`):** Log in with an approved `faculty` or `club_head` account and filter active campus resources by category or keyword.
-4. **Verify Availability (`/resources/:id/book`):** Switch between **Daily** (`12` IST hourly slots) and **Weekly** (Monday–Sunday) views; only `approved` bookings block slots (`pending` requests leave slots open). Use **Find Alternative Slots** if your preferred hours are taken.
-5. **Submit a Booking Request:** Select `1–8` consecutive open slots, enter a booking `purpose`, and submit directly to the administrator.
-6. **Review & Manage Bookings (`/admin/bookings` & `/my-bookings`):** Administrators atomically approve or reject pending requests (`409` prevents conflicting double-bookings); requesters track statuses/admin notes and cancel future `pending` or `approved` bookings under **My Bookings**.
-
-## User Roles & Frontend Routes
-
-| Capability | `faculty` (Approved) | `club_head` (Approved) | `admin` |
-| --- | --- | --- | --- |
-| Public registration (`pending` initial status) | Yes | Yes (`clubName` required) | No (CLI `seed:admin` only) |
-| Login & profile (`/api/auth/me`) | Yes (if `approved`) | Yes (if `approved`) | Yes |
-| Browse active resources & check Daily/Weekly/Suggestion availability | Yes | Yes | Yes (includes inactive) |
-| Submit `1–8`h booking requests (`pending`) & cancel own future bookings | Yes | Yes | Submit: No (`403`); Cancel own: Yes |
-| Admin Analytics, User Approvals, Resource Management & Booking Review | No (`403`) | No (`403`) | Yes |
-
-- **Public & Auth Routes:** `/` (`LandingPage`), `/login` (`LoginPage`), `/register` (`RegisterPage`), `*` (`NotFoundPage`).
-- **Faculty & Club Head Routes:** `/dashboard`, `/resources`, `/resources/:id/book`, `/my-bookings`.
-- **Admin Routes:** `/admin/dashboard`, `/admin/users`, `/admin/resources`, `/admin/bookings`.
+```mermaid
+flowchart LR
+    U["Faculty, Club Head & Admin Users"] --> FE["React + Vite Frontend (client/)"]
+    FE -->|"Axios JSON + Bearer JWT"| SEC["Express 5 Security Layer (helmet, cors, 16kb JSON, auth rate limit)"]
+    SEC --> RT["Express Routes (/api/auth, /api/admin/*, /api/resources, /api/bookings)"]
+    RT --> MW["Middleware & Validators (protect, authorizeRoles, allowlist checks)"]
+    MW --> CT["Controllers (auth, adminUser, adminAnalytics, resource, booking)"]
+    CT --> SV["Business Services (hashing, approvals, analytics, slot availability & conflict guards)"]
+    SV --> MD["Mongoose Models (User, Resource, Booking)"]
+    MD --> DB1["MongoDB: users"]
+    MD --> DB2["MongoDB: resources"]
+    MD --> DB3["MongoDB: bookings"]
+```
 
 ## Technology Stack
 
@@ -244,21 +195,42 @@ npm run seed
 cd ..
 ```
 
-### 4. Provision Initial Admin Account (Windows CMD)
+### 4. Provision Initial Admin Account (Cross-Platform)
 
-Admin accounts cannot register publicly. From the `ReserveHub` repository root in **Windows Command Prompt (`cmd.exe`)**, use quoted `set` syntax so special characters are handled safely, then clear the temporary variables:
+Admin accounts cannot register publicly. [server/scripts/seedAdmin.js](server/scripts/seedAdmin.js) reads `ADMIN_NAME` (`2–100` chars), `ADMIN_EMAIL` (valid email), and `ADMIN_PASSWORD` (`8` chars to `72` UTF-8 bytes) from temporary process environment variables—never store permanent admin credentials in `.env` or Git, and clear temporary shell variables immediately afterward.
 
-```cmd
-cd server
-set "ADMIN_NAME=ReserveHub Admin"
-set "ADMIN_EMAIL=admin@college.edu"
-set "ADMIN_PASSWORD=<strong-password-8-to-72-utf8-bytes>"
-npm.cmd run seed:admin
-set "ADMIN_NAME="
-set "ADMIN_EMAIL="
-set "ADMIN_PASSWORD="
-cd ..
-```
+- **Windows Command Prompt (`cmd.exe`):**
+  ```cmd
+  cd server
+  set "ADMIN_NAME=ReserveHub Admin"
+  set "ADMIN_EMAIL=admin@college.edu"
+  set "ADMIN_PASSWORD=<strong-password-8-to-72-utf8-bytes>"
+  npm.cmd run seed:admin
+  set "ADMIN_NAME="
+  set "ADMIN_EMAIL="
+  set "ADMIN_PASSWORD="
+  cd ..
+  ```
+- **Windows PowerShell:**
+  ```powershell
+  cd server
+  $env:ADMIN_NAME = "ReserveHub Admin"
+  $env:ADMIN_EMAIL = "admin@college.edu"
+  $env:ADMIN_PASSWORD = "<strong-password-8-to-72-utf8-bytes>"
+  npm.cmd run seed:admin
+  Remove-Item Env:ADMIN_NAME, Env:ADMIN_EMAIL, Env:ADMIN_PASSWORD
+  cd ..
+  ```
+- **macOS / Linux (Bash / Zsh):**
+  ```bash
+  cd server
+  ADMIN_NAME="ReserveHub Admin" \
+  ADMIN_EMAIL="admin@college.edu" \
+  ADMIN_PASSWORD="<strong-password-8-to-72-utf8-bytes>" \
+  npm run seed:admin
+  cd ..
+  ```
+  *(Prefixing env vars on a single command scopes them only to `seed:admin`; if exported separately, run `unset ADMIN_NAME ADMIN_EMAIL ADMIN_PASSWORD` afterward.)*
 
 ### 5. Run Backend and Frontend in Separate Terminals
 
@@ -276,6 +248,29 @@ Open **two separate terminals** from the `ReserveHub` repository root:
   npm run dev
   ```
   Open `http://localhost:5173` in your browser.
+
+## How to Use ReserveHub
+
+1. **Register an Account (`/register`):** Choose **Faculty** or **Club Head**, enter institutional details (`clubName` required for club heads), and submit. New accounts remain `pending`.
+2. **Approve the Account (`/admin/users`):** Log in as an administrator, open **Users**, review pending registrations, and click **Approve** (or **Reject** with an optional reason).
+3. **Browse Active Resources (`/resources`):** Log in with an approved `faculty` or `club_head` account and filter active campus resources by category or keyword.
+4. **Verify Availability (`/resources/:id/book`):** Switch between **Daily** (`12` IST hourly slots) and **Weekly** (Monday–Sunday) views; only `approved` bookings block slots (`pending` requests leave slots open). Use **Find Alternative Slots** if your preferred hours are taken.
+5. **Submit a Booking Request:** Select `1–8` consecutive open slots, enter a booking `purpose`, and submit directly to the administrator.
+6. **Review & Manage Bookings (`/admin/bookings` & `/my-bookings`):** Administrators atomically approve or reject pending requests (`409` prevents conflicting double-bookings); requesters track statuses/admin notes and cancel future `pending` or `approved` bookings under **My Bookings**.
+
+## User Roles & Frontend Routes
+
+| Capability | `faculty` (Approved) | `club_head` (Approved) | `admin` |
+| --- | --- | --- | --- |
+| Public registration (`pending` initial status) | Yes | Yes (`clubName` required) | No (CLI `seed:admin` only) |
+| Login & profile (`/api/auth/me`) | Yes (if `approved`) | Yes (if `approved`) | Yes |
+| Browse active resources & check Daily/Weekly/Suggestion availability | Yes | Yes | Yes (includes inactive) |
+| Submit `1–8`h booking requests (`pending`) & cancel own future bookings | Yes | Yes | Submit: No (`403`); Cancel own: Yes |
+| Admin Analytics, User Approvals, Resource Management & Booking Review | No (`403`) | No (`403`) | Yes |
+
+- **Public & Auth Routes:** `/` (`LandingPage`), `/login` (`LoginPage`), `/register` (`RegisterPage`), `*` (`NotFoundPage`).
+- **Faculty & Club Head Routes:** `/dashboard`, `/resources`, `/resources/:id/book`, `/my-bookings`.
+- **Admin Routes:** `/admin/dashboard`, `/admin/users`, `/admin/resources`, `/admin/bookings`.
 
 ## API Overview
 
@@ -295,6 +290,18 @@ Full request payloads, validation constraints, and status codes are documented i
 - **Dependency Security Audit (`npm audit --omit=dev`):** **0 production vulnerabilities** in both `server/` and `client/`.
 - **End-to-End Verification:** Isolated live browser E2E verification passed across registration, approvals, resource management, daily/weekly calendars, `8`-hour policy enforcement, conflict prevention (`409`), admin analytics, slot suggestions + recovery, owner cancellation, desktop/mobile responsiveness, and logout route guards; `GET /api/health` verified `200 OK`.
 
+## Code0 Development Experience
+
+I used the **CodeZero (`Code0`) VS Code extension** as a read-only external code reviewer across development, while handling feature implementation, line-by-line source verification, automated testing (`node:test`, `oxlint`, `vite build`), and live E2E checks through Antigravity. The five entries below are **selected representative examples from nine development review activities** (numbered sequentially `Activity 1`–`Activity 5` for readability, while the underlying evidence files preserve their original development-stage numbering; see [docs/code0-experience.md](docs/code0-experience.md) and logs [Review 01](docs/evidence/activity-01-review.md)–[Review 09](docs/reviews/activity-09-review.md)):
+
+1. **Activity 1 — Authentication & Authorization Hardening ([evidence](docs/evidence/activity-03-review.md)):** During Phase 3 JWT/RBAC review, Code0 issued a conditional pass highlighting missing JWT `exp` enforcement, case-sensitive `Bearer` parsing, and missing `approvalStatus === 'approved'` re-checks inside `authorizeRoles`. Because its pass was repetitive and left several auth files unreviewed, I used Antigravity to audit the remaining auth modules, implement all three defense-in-depth guards in `authMiddleware.js`, and verify `69/69` backend tests (`11` suites). *(Brute-force rate limiting and password-change revocation were deferred to Phase 8 / production hardening.)*
+2. **Activity 2 — Booking Concurrency & Index Initialization ([evidence](docs/reviews/activity-06-review.md)):** During Phase 6 review, Code0 raised `11` findings claiming missing route guards, missing partial unique indexes, and missing ownership checks. Direct source and `db.integration.test.js` inspection disproved `7` false positives and kept `2` intentional design rules (`F8b`, `F9`), while confirming `2` real gaps (`F5`, `F6`): same-user concurrent duplicate `pending` submissions and unawaited Mongoose index creation before `app.listen`. I added `{ userId: 1, resourceId: 1, startTime: 1 }` partial unique pending protection plus `Promise.all([User.init(), Resource.init(), Booking.init()])`, verifying `94/94` tests (`14` suites) and `16/16` live HTTP E2E scenarios.
+3. **Activity 3 — Frontend UI Robustness & Filter Recovery ([evidence](docs/reviews/activity-07-review.md)):** Reviewing the React SPA, Code0 reported `1` Medium and `4` Low findings. Source inspection accepted `F1` (replacing clickable `Book Now` links on inactive `ResourceCard`s with disabled `Unavailable` buttons) and `F2` (adding a non-blocking warning banner with `Retry` in `AdminBookingsPage.jsx`), rejected `F3` and `F5` as redundant against backend ownership/form checks, and deferred `F4` (`localStorage` JWT trade-off). Verified via browser scenarios (`46/46`), `oxlint`, and `vite build`.
+4. **Activity 4 — Security Hardening Verification ([evidence](docs/reviews/activity-08-review.md)):** After adding `express-rate-limit`, `helmet`, and `16kb` payload limits, Code0 reported `0` Critical/High, `2` Medium, and `6` Low findings. Inspecting `helmet/index.mjs`, `authRoutes.js`, and `errorUtils.js` confirmed `3` positive checks (`F6`–`F8`), disproved `F3` (claiming `helmet@9.0.0` omitted CSP), rejected `F4` (removing test rate-limit isolation would break `auth.register.test.js`) and `F5`, and deferred `F1` (`16kb` limit) and `F2` (`MemoryStore`), resulting in `0` additional code edits (`99/99` tests across `15` suites, `0` prod vulnerabilities, `8/8` smoke E2E). *(Subsequent manual-review multi-slot/dashboard UI updates were verified directly without Code0.)*
+5. **Activity 5 — Phase 9 Feature Review & Inconclusive Final Pass ([evidence](docs/reviews/activity-09-review.md)):** For Admin Analytics and Weekly Availability, Code0's intermediate pass flagged `9` issues (`0` real bugs: `2` intentional designs, `5` false claims about missing utilities/hooks/tests, `2` stale counts, plus `Finding 9` recommending `window.location.href` CSV export, which I rejected because it omits Axios `Bearer` headers and would return `401`). A final Code0 pass stalled with prolonged latency and repetitive loops and was stopped incomplete; I completed Phase 9.7 independently via source audit, enforcing the `8`-hour booking maximum across client/server, `113/113` automated tests (`18` suites), `0` lint warnings/errors (`44` files), `0` prod vulnerabilities, and live browser E2E checks.
+
+- **Earlier Foundation Reviews:** [Original Review 01 (Phase 2)](docs/evidence/activity-01-review.md) (`env.js` `CLIENT_URL` validation & `db.js` error propagation), [Original Review 02 (Schema Revision)](docs/activity-02-review.md) (`Resource.js` category message fix `M4`), [Original Review 04 (Phase 4)](docs/evidence/activity-04-review.md) (`F1`–`F3` false positives verified after an incomplete ~50k-token loop), and [Original Review 05 (Phase 5)](docs/reviews/activity-05-review.md) (`0` Critical/High/Medium on resource management).
+
 ## Known Limitations
 
 - **Unimplemented Deferred Scope:** Phase 9.6 Admin CSV Booking Export (skipped), live cloud deployment, automatic `completed` status cron jobs, and email/push notifications.
@@ -303,14 +310,64 @@ Full request payloads, validation constraints, and status codes are documented i
 - **Standalone MongoDB Concurrency Window:** Local standalone MongoDB does not support multi-document transactions across `resources` and `bookings`.
 - **Analytics Metric & Assets:** Top 5 resources rank by count of approved booking requests (not booked hours); `conference-room` uses an `.svg` fallback while the other 8 categories use `.jpg` images.
 
-## Code0 Development Experience
+## Application Screenshots
 
-I used the **CodeZero (`Code0`) VS Code extension** as a read-only external code reviewer across development, while handling feature implementation, line-by-line source verification, automated testing (`node:test`, `oxlint`, `vite build`), and live E2E checks through Antigravity. Five representative review activities are summarized below, with detailed write-ups in [docs/code0-experience.md](docs/code0-experience.md) and original logs across [Activity 1](docs/evidence/activity-01-review.md)–[Activity 9](docs/reviews/activity-09-review.md):
+### 1. Landing Page
+Public overview introducing ReserveHub's role-verified campus scheduling and approval workflow.
 
-1. **Activity 1 — Authentication & Authorization Hardening ([evidence](docs/evidence/activity-03-review.md)):** During Phase 3 JWT/RBAC review, Code0 issued a conditional pass highlighting missing JWT `exp` enforcement, case-sensitive `Bearer` parsing, and missing `approvalStatus === 'approved'` re-checks inside `authorizeRoles`. Because its pass was repetitive and left several auth files unreviewed, I used Antigravity to audit the remaining auth modules, implement all three defense-in-depth guards in `authMiddleware.js`, and verify `69/69` backend tests (`11` suites). *(Brute-force rate limiting and password-change revocation were deferred to Phase 8 / production hardening.)*
-2. **Activity 2 — Booking Concurrency & Index Initialization ([evidence](docs/reviews/activity-06-review.md)):** During Phase 6 review, Code0 raised `11` findings claiming missing route guards, missing partial unique indexes, and missing ownership checks. Direct source and `db.integration.test.js` inspection disproved `7` false positives and kept `2` intentional design rules (`F8b`, `F9`), while confirming `2` real gaps (`F5`, `F6`): same-user concurrent duplicate `pending` submissions and unawaited Mongoose index creation before `app.listen`. I added `{ userId: 1, resourceId: 1, startTime: 1 }` partial unique pending protection plus `Promise.all([User.init(), Resource.init(), Booking.init()])`, verifying `94/94` tests (`14` suites) and `16/16` live HTTP E2E scenarios.
-3. **Activity 3 — Frontend UI Robustness & Filter Recovery ([evidence](docs/reviews/activity-07-review.md)):** Reviewing the React SPA, Code0 reported `1` Medium and `4` Low findings. Source inspection accepted `F1` (replacing clickable `Book Now` links on inactive `ResourceCard`s with disabled `Unavailable` buttons) and `F2` (adding a non-blocking warning banner with `Retry` in `AdminBookingsPage.jsx`), rejected `F3` and `F5` as redundant against backend ownership/form checks, and deferred `F4` (`localStorage` JWT trade-off). Verified via browser scenarios (`46/46`), `oxlint`, and `vite build`.
-4. **Activity 4 — Security Hardening Verification ([evidence](docs/reviews/activity-08-review.md)):** After adding `express-rate-limit`, `helmet`, and `16kb` payload limits, Code0 reported `0` Critical/High, `2` Medium, and `6` Low findings. Inspecting `helmet/index.mjs`, `authRoutes.js`, and `errorUtils.js` confirmed `3` positive checks (`F6`–`F8`), disproved `F3` (claiming `helmet@9.0.0` omitted CSP), rejected `F4` (removing test rate-limit isolation would break `auth.register.test.js`) and `F5`, and deferred `F1` (`16kb` limit) and `F2` (`MemoryStore`), resulting in `0` additional code edits (`99/99` tests across `15` suites, `0` prod vulnerabilities, `8/8` smoke E2E). *(Subsequent manual-review multi-slot/dashboard UI updates were verified directly without Code0.)*
-5. **Activity 5 — Phase 9 Feature Review & Inconclusive Final Pass ([evidence](docs/reviews/activity-09-review.md)):** For Admin Analytics and Weekly Availability, Code0's intermediate pass flagged `9` issues (`0` real bugs: `2` intentional designs, `5` false claims about missing utilities/hooks/tests, `2` stale counts, plus `Finding 9` recommending `window.location.href` CSV export, which I rejected because it omits Axios `Bearer` headers and would return `401`). A final Code0 pass stalled with prolonged latency and repetitive loops and was stopped incomplete; I completed Phase 9.7 independently via source audit, enforcing the `8`-hour booking maximum across client/server, `113/113` automated tests (`18` suites), `0` lint warnings/errors (`44` files), `0` prod vulnerabilities, and live browser E2E checks.
+![ReserveHub landing page with hero calendar illustration and scheduling workflow overview](docs/screenshots/01-landing-page.png)
 
-- **Earlier Foundation Reviews:** [Activity 1](docs/evidence/activity-01-review.md) (`env.js` `CLIENT_URL` validation & `db.js` error propagation), [Activity 2](docs/activity-02-review.md) (`Resource.js` category message fix `M4`), [Activity 4](docs/evidence/activity-04-review.md) (`F1`–`F3` false positives verified after an incomplete ~50k-token loop), and [Activity 5](docs/reviews/activity-05-review.md) (`0` Critical/High/Medium on resource management).
+### 2. Account Registration
+Public signup for Faculty and Club Heads (`clubName` required for club heads) submitting `pending` requests for admin review.
+
+![Club Head registration form displaying role selection, institutional metadata, and masked password input](docs/screenshots/02-registration.png)
+
+### 3. Faculty & Club Head Dashboard
+Personal booking status metrics positioned cleanly above recent reservation activity.
+
+![Faculty dashboard displaying booking status summary cards and recent reservations](docs/screenshots/03-user-dashboard.png)
+
+### 4. Active Resource Catalog
+Searchable active campus resource catalog displaying capacities, categories, and direct booking entry points.
+
+![Resource catalog showing campus spaces, capacities, categories, search bar, and booking buttons](docs/screenshots/04-resource-catalog.png)
+
+### 5. Daily Consecutive Multi-Hour Booking
+Fixed `08:00–20:00` IST slots supporting `1–8` consecutive hours, live duration calculation, purpose entry, and submission.
+
+![Daily availability grid showing booked slots, three consecutive selected hours, booking purpose, and summary](docs/screenshots/05-daily-booking.png)
+
+### 6. Weekly Resource Availability Calendar
+Seven-day (`Monday–Sunday`) availability view with week navigation, status legend, and one-click Daily View handoff.
+
+![Monday-to-Sunday weekly availability matrix displaying green available, red booked, and grey past slots](docs/screenshots/06-weekly-calendar.png)
+
+### 7. Smart Alternative Slot Suggestions
+Ranked same-day and 7-day lookahead alternative open time windows for preferred durations (`1–8` hours).
+
+![Daily booked slot view alongside Find Alternative Slots displaying three ranked open time ranges](docs/screenshots/07-alternative-slots.png)
+
+### 8. My Bookings & Self-Service Cancellation
+Personal reservation history with status filters, administrator notes, and owner-only cancellation controls.
+
+![My Bookings table showing filter tabs, status badges, admin notes, and cancel buttons](docs/screenshots/08-my-bookings.png)
+
+### 9. Admin Analytics Dashboard
+Live MongoDB-backed KPIs, resource totals, booking status distribution across all five statuses, and Top 5 booked resources.
+
+![Admin dashboard displaying KPI totals, Quick Actions, booking status distribution, and top five resource bars](docs/screenshots/09-admin-dashboard.png)
+
+### 10. User Approval Management
+Single-level administrator review queue to inspect, approve, or reject institutional Faculty and Club Head registrations.
+
+![User approval management table listing pending, approved, and rejected faculty and club head accounts](docs/screenshots/10-user-approval.png)
+
+### 11. Resource Management
+Admin interface for adding facilities, updating details, and toggling active/inactive visibility across `9` categories.
+
+![Manage Resources admin table displaying active facilities, inactive Maintenance Room, edit, and status toggles](docs/screenshots/11-resource-management.png)
+
+### 12. Review & Approve Bookings
+Centralized booking review queue enforcing atomic conflict protection against overlapping approved reservations.
+
+![Review Bookings table with status filters, requester details, and approve or reject controls](docs/screenshots/12-booking-approval.png)
