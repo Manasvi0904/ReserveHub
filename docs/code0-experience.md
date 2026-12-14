@@ -31,7 +31,18 @@ This document records actual development activities performed with Code0 while b
 
 ---
 
-## Recorded Activities
+## Summary of Code0 Usage & Independently Verified Examples
+
+CodeZero (`Code0`) was used across ReserveHub development as an external review and architecture-feedback assistant. Every Code0 suggestion was independently checked against the actual repository source code, Express/MongoDB runtime behavior, and automated tests before any edits were accepted:
+
+- **Accepted & Verified Security Defense-in-Depth ([Activity 3](evidence/activity-03-review.md)):** Code0 flagged missing `exp` validation, case-sensitive `Bearer` scheme checks, and missing `approvalStatus === 'approved'` verification inside `authorizeRoles`. Independent inspection confirmed all three were valuable low-risk improvements, implemented them in `server/middleware/authMiddleware.js`, and added regression tests in `server/tests/auth.middleware.test.js`.
+- **Accepted & Verified Concurrency & Startup Index Hardening ([Activity 6](reviews/activity-06-review.md)):** After confirming 7 other findings in that pass were false positives, independent checks confirmed `F5` (concurrent duplicate `pending` submission race) and `F6` (MongoDB index creation not awaited before `app.listen`) were real gaps; both were fixed via `{ userId: 1, resourceId: 1, startTime: 1 }` partial unique indexing in `server/models/Booking.js` and `Promise.all([User.init(), Resource.init(), Booking.init()])` in `server/server.js`.
+- **Accepted & Verified UI Robustness Fixes ([Activity 7](reviews/activity-07-review.md)):** Code0 identified clickable `Book Now` navigation on inactive `ResourceCard` items (`F1`) and silently ignored resource-filter errors in `AdminBookingsPage.jsx` (`F2`); both were implemented cleanly with `Retry` recovery while keeping approved resource defaults unchanged (`F3`, `F5` rejected).
+- **Rejected Outdated or Architecture-Incompatible Findings ([Activity 8](reviews/activity-08-review.md) & [Activity 9](reviews/activity-09-review.md)):** Independent source inspection rejected false/breaking recommendations — including Activity 8 `F4` (claiming test rate-limit isolation could be removed, which would break `auth.register.test.js`), Activity 9 Findings `3` & `4` (claiming IST week utilities and React hook dependencies were missing when both existed in `slotTime.js`, `dateTime.js`, and `ResourceBookingPage.jsx`), and Activity 9 Finding `9` (recommending `window.location.href` for CSV downloads, which omits Axios `Authorization: Bearer` headers in `apiClient.js` and would trigger guaranteed HTTP `401` errors).
+
+**Complete Activity Index:** [Activity 1](evidence/activity-01-review.md) · [Activity 2](activity-02-review.md) · [Activity 3](evidence/activity-03-review.md) · [Activity 4](evidence/activity-04-review.md) · [Activity 5](reviews/activity-05-review.md) · [Activity 6](reviews/activity-06-review.md) · [Activity 7](reviews/activity-07-review.md) · [Activity 8](reviews/activity-08-review.md) · [Activity 9](reviews/activity-09-review.md)
+
+---
 
 ## Recorded Activities
 
@@ -184,3 +195,9 @@ This document records actual development activities performed with Code0 while b
 - **Lessons Learned:**
   - Shorter, focused review prompts produce actionable results without exhausting token/time budgets or entering repetitive loops.
   - AI-generated findings must always be manually verified against the current working tree before making code changes, as stale snapshots or misread control flow can cause false positives.
+
+### Repetitive Generation and Response Latency (Final Review Attempt — Inconclusive)
+
+During the final backend review of ReserveHub (following Phases 9.2–9.5), Code0 repeatedly generated identical analysis without reaching a meaningful conclusion and experienced prolonged response latency, requiring manual termination. **Code0 did not complete the final review pass**, and [Activity 9](reviews/activity-09-review.md) documents both the `9` independently verified intermediate findings (all `9` rejected/intentional/outdated with `0` confirmed bugs) and the **Phase 9.7 independent regression verification** (`113/113` passing backend tests across `18` suites, consistent `8`-hour maximum booking enforcement fix, `0` frontend `oxlint` warnings/errors across `44` files, clean Vite build, `0` production dependency vulnerabilities, and full live isolated E2E verification) used to validate submission readiness.
+
+This reinforced the importance of focused prompts, direct source-code inspection, and automated + live E2E verification rather than relying solely on AI-generated reviews. The underlying cause of the repetitive generation could not be established.

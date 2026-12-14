@@ -2,7 +2,11 @@ import mongoose from 'mongoose';
 import { BOOKING_STATUSES } from '../models/Booking.js';
 import AppError from '../utils/AppError.js';
 import {
+  MAX_BOOKING_HOURS,
+  OPERATING_END_HOUR,
+  OPERATING_START_HOUR,
   getIstDateString,
+  getIstWeekRange,
   parseIstDateString,
   parseStrictIsoTimestamp,
   validateIstBookingRange,
@@ -59,7 +63,62 @@ export const validateBookingIdParam = (req, _res, next) => {
   return next();
 };
 
+const parseRequiredAvailabilityDate = (query) => {
+  if (!isPlainObject(query)) {
+    throw new AppError('Invalid query parameters', 400);
+  }
+
+  rejectUnexpectedKeys(
+    query,
+    new Set(['date']),
+    (key) => `Unexpected query parameter: ${key}`,
+  );
+
+  if (!Object.hasOwn(query, 'date') || query.date === undefined) {
+    throw new AppError('date query parameter is required (YYYY-MM-DD)', 400);
+  }
+
+  const rawDate = requireSingleQueryString(query.date, 'date');
+  return parseIstDateString(rawDate);
+};
+
 export const validateAvailabilityQuery = (req, _res, next) => {
+  try {
+    const date = parseRequiredAvailabilityDate(req.query || {});
+    if (date < getIstDateString(new Date())) {
+      throw new AppError('Cannot check availability for past dates', 400);
+    }
+
+    req.validatedQuery = { date };
+    next();
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const validateWeeklyAvailabilityQuery = (req, _res, next) => {
+  try {
+    const date = parseRequiredAvailabilityDate(req.query || {});
+    const { weekStart, weekEnd } = getIstWeekRange(date);
+    if (weekEnd < getIstDateString(new Date())) {
+      throw new AppError('Cannot check availability for past weeks', 400);
+    }
+
+    req.validatedQuery = { date, weekStart, weekEnd };
+    next();
+  } catch (error) {
+    next(error);
+  }
+};
+
+const parseStrictPositiveInt = (rawValue, paramName) => {
+  if (!/^\d+$/.test(rawValue)) {
+    throw new AppError(`${paramName} must be an integer`, 400);
+  }
+  return Number.parseInt(rawValue, 10);
+};
+
+export const validateSuggestionsQuery = (req, _res, next) => {
   try {
     const query = req.query || {};
     if (!isPlainObject(query)) {
@@ -68,21 +127,48 @@ export const validateAvailabilityQuery = (req, _res, next) => {
 
     rejectUnexpectedKeys(
       query,
-      new Set(['date']),
+      new Set(['date', 'startHour', 'durationHours']),
       (key) => `Unexpected query parameter: ${key}`,
     );
 
-    if (!Object.hasOwn(query, 'date') || query.date === undefined) {
-      throw new AppError('date query parameter is required (YYYY-MM-DD)', 400);
+    for (const requiredKey of ['date', 'startHour', 'durationHours']) {
+      if (!Object.hasOwn(query, requiredKey) || query[requiredKey] === undefined) {
+        throw new AppError(`${requiredKey} query parameter is required`, 400);
+      }
     }
 
-    const rawDate = requireSingleQueryString(query.date, 'date');
-    const date = parseIstDateString(rawDate);
+    const date = parseIstDateString(requireSingleQueryString(query.date, 'date'));
     if (date < getIstDateString(new Date())) {
-      throw new AppError('Cannot check availability for past dates', 400);
+      throw new AppError('Cannot search alternative slots for past dates', 400);
     }
 
-    req.validatedQuery = { date };
+    const startHour = parseStrictPositiveInt(
+      requireSingleQueryString(query.startHour, 'startHour'),
+      'startHour',
+    );
+    if (startHour < OPERATING_START_HOUR || startHour >= OPERATING_END_HOUR) {
+      throw new AppError('startHour must be an integer between 8 and 19', 400);
+    }
+
+    const durationHours = parseStrictPositiveInt(
+      requireSingleQueryString(query.durationHours, 'durationHours'),
+      'durationHours',
+    );
+    if (durationHours < 1 || durationHours > MAX_BOOKING_HOURS) {
+      throw new AppError(
+        `durationHours must be an integer between 1 and ${MAX_BOOKING_HOURS}`,
+        400,
+      );
+    }
+
+    if (startHour + durationHours > OPERATING_END_HOUR) {
+      throw new AppError(
+        'startHour + durationHours must not exceed 20 (20:00 IST operating limit)',
+        400,
+      );
+    }
+
+    req.validatedQuery = { date, startHour, durationHours };
     next();
   } catch (error) {
     next(error);

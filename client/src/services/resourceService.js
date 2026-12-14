@@ -25,6 +25,23 @@ export const getResourceAvailability = async (resourceId, date) => {
   return data;
 };
 
+export const getResourceWeeklyAvailability = async (resourceId, date) => {
+  const { data } = await apiClient.get(`/resources/${resourceId}/availability/week`, {
+    params: { date },
+  });
+  return data;
+};
+
+export const getResourceAvailabilitySuggestions = async (
+  resourceId,
+  { date, startHour, durationHours },
+) => {
+  const { data } = await apiClient.get(`/resources/${resourceId}/availability/suggestions`, {
+    params: { date, startHour, durationHours },
+  });
+  return data;
+};
+
 export const createResource = async ({ name, description, category, capacity, isActive }) => {
   const payload = {
     name,

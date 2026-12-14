@@ -4,9 +4,12 @@ import AppError from '../utils/AppError.js';
 import {
   BOOKING_TIMEZONE,
   ONE_HOUR_MS,
+  OPERATING_END_HOUR,
   buildDailySlots,
   computeSlotStarts,
   getIstOperatingDayBounds,
+  getIstWeekRange,
+  shiftIstDateString,
 } from '../utils/slotTime.js';
 
 const BOOKING_POPULATE = [
@@ -114,7 +117,7 @@ const throwNonPendingTransitionConflict = (currentStatus, action) => {
   throw new AppError('Booking status transition is not permitted', 409);
 };
 
-export const getResourceAvailability = async ({ resourceId, date, isAdmin = false }) => {
+const resolveResourceForAvailability = async ({ resourceId, isAdmin = false }) => {
   const resource = isAdmin
     ? await Resource.findById(resourceId).lean()
     : await Resource.findOne({ _id: resourceId, isActive: true }).lean();
@@ -126,6 +129,12 @@ export const getResourceAvailability = async ({ resourceId, date, isAdmin = fals
   if (isAdmin && !resource.isActive) {
     throw new AppError('Resource is currently inactive', 400);
   }
+
+  return resource;
+};
+
+export const getResourceAvailability = async ({ resourceId, date, isAdmin = false }) => {
+  const resource = await resolveResourceForAvailability({ resourceId, isAdmin });
 
   const { dayStart, dayEnd } = getIstOperatingDayBounds(date);
   const approvedBookings = await Booking.find({
@@ -142,6 +151,139 @@ export const getResourceAvailability = async ({ resourceId, date, isAdmin = fals
     date,
     timezone: BOOKING_TIMEZONE,
     slots: buildDailySlots(date, approvedBookings, new Date()),
+  };
+};
+
+export const getResourceWeeklyAvailability = async ({ resourceId, date, isAdmin = false }) => {
+  const resource = await resolveResourceForAvailability({ resourceId, isAdmin });
+
+  const { weekStart, weekEnd, dates } = getIstWeekRange(date);
+  const { dayStart: weekStartBound } = getIstOperatingDayBounds(weekStart);
+  const { dayEnd: weekEndBound } = getIstOperatingDayBounds(weekEnd);
+
+  const approvedBookings = await Booking.find({
+    resourceId,
+    status: 'approved',
+    startTime: { $lt: weekEndBound },
+    endTime: { $gt: weekStartBound },
+  })
+    .select('startTime endTime')
+    .lean();
+
+  const now = new Date();
+  const days = dates.map((dayDate) => ({
+    date: dayDate,
+    slots: buildDailySlots(dayDate, approvedBookings, now),
+  }));
+
+  return {
+    resource: formatSafeResource(resource),
+    date,
+    weekStart,
+    weekEnd,
+    timezone: BOOKING_TIMEZONE,
+    days,
+  };
+};
+
+const SUGGESTION_MAX_COUNT = 3;
+const SUGGESTION_LOOKAHEAD_DAYS = 7;
+
+export const getResourceAvailabilitySuggestions = async ({
+  resourceId,
+  date,
+  startHour,
+  durationHours,
+  isAdmin = false,
+}) => {
+  const resource = await resolveResourceForAvailability({ resourceId, isAdmin });
+
+  const searchEndDate = shiftIstDateString(date, SUGGESTION_LOOKAHEAD_DAYS);
+  const { dayStart: windowStart } = getIstOperatingDayBounds(date);
+  const { dayEnd: windowEnd } = getIstOperatingDayBounds(searchEndDate);
+
+  const approvedBookings = await Booking.find({
+    resourceId,
+    status: 'approved',
+    startTime: { $lt: windowEnd },
+    endTime: { $gt: windowStart },
+  })
+    .select('startTime endTime')
+    .lean();
+
+  const now = new Date();
+  const suggestions = [];
+
+  for (let dayOffset = 0; dayOffset <= SUGGESTION_LOOKAHEAD_DAYS; dayOffset += 1) {
+    if (suggestions.length >= SUGGESTION_MAX_COUNT) {
+      break;
+    }
+
+    const dayDate = dayOffset === 0 ? date : shiftIstDateString(date, dayOffset);
+    const dailySlots = buildDailySlots(dayDate, approvedBookings, now);
+    const dayCandidates = [];
+
+    for (let i = 0; i <= dailySlots.length - durationHours; i += 1) {
+      const candidateStartHour = dailySlots[i].startHour;
+      if (dayOffset === 0 && candidateStartHour === startHour) {
+        continue;
+      }
+
+      if (candidateStartHour + durationHours > OPERATING_END_HOUR) {
+        continue;
+      }
+
+      let allOpen = true;
+      for (let offset = 0; offset < durationHours; offset += 1) {
+        if (!dailySlots[i + offset]?.isAvailable) {
+          allOpen = false;
+          break;
+        }
+      }
+
+      if (allOpen) {
+        const firstSlot = dailySlots[i];
+        const lastSlot = dailySlots[i + durationHours - 1];
+        const endHour = candidateStartHour + durationHours;
+        dayCandidates.push({
+          date: dayDate,
+          startHour: candidateStartHour,
+          endHour,
+          durationHours,
+          label: `${String(candidateStartHour).padStart(2, '0')}:00 - ${String(endHour).padStart(2, '0')}:00`,
+          startTime: firstSlot.startTime,
+          endTime: lastSlot.endTime,
+        });
+      }
+    }
+
+    dayCandidates.sort((a, b) => {
+      const diffA = Math.abs(a.startHour - startHour);
+      const diffB = Math.abs(b.startHour - startHour);
+      if (diffA !== diffB) {
+        return diffA - diffB;
+      }
+      return a.startHour - b.startHour;
+    });
+
+    for (const candidate of dayCandidates) {
+      if (suggestions.length >= SUGGESTION_MAX_COUNT) {
+        break;
+      }
+      suggestions.push(candidate);
+    }
+  }
+
+  return {
+    resource: formatSafeResource(resource),
+    timezone: BOOKING_TIMEZONE,
+    requested: {
+      date,
+      startHour,
+      endHour: startHour + durationHours,
+      durationHours,
+    },
+    suggestions,
   };
 };
 

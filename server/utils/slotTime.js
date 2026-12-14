@@ -3,6 +3,7 @@ import AppError from './AppError.js';
 export const BOOKING_TIMEZONE = 'Asia/Kolkata';
 export const OPERATING_START_HOUR = 8;
 export const OPERATING_END_HOUR = 20;
+export const MAX_BOOKING_HOURS = 8;
 
 const IST_OFFSET_MINUTES = 5 * 60 + 30;
 const IST_OFFSET_MS = IST_OFFSET_MINUTES * 60 * 1000;
@@ -147,6 +148,13 @@ export const validateIstBookingRange = (startTime, endTime, { now = new Date() }
   }
 
   const hours = durationMs / ONE_HOUR_MS;
+  if (hours > MAX_BOOKING_HOURS) {
+    throw new AppError(
+      `Booking duration cannot exceed ${MAX_BOOKING_HOURS} consecutive hours`,
+      400,
+    );
+  }
+
   const istStartHour = istStart.getUTCHours();
   if (
     istStartHour < OPERATING_START_HOUR ||
@@ -168,6 +176,38 @@ export const getIstOperatingDayBounds = (dateStr) => ({
   dayStart: new Date(`${dateStr}T${pad2(OPERATING_START_HOUR)}:00:00+05:30`),
   dayEnd: new Date(`${dateStr}T${pad2(OPERATING_END_HOUR)}:00:00+05:30`),
 });
+
+const parseDateComponents = (dateStr) => {
+  const [year, month, day] = dateStr.split('-').map(Number);
+  return { year, month, day };
+};
+
+const formatUtcCalendarDate = (utcDate) =>
+  `${utcDate.getUTCFullYear()}-${pad2(utcDate.getUTCMonth() + 1)}-${pad2(utcDate.getUTCDate())}`;
+
+export const shiftIstDateString = (dateStr, deltaDays) => {
+  const { year, month, day } = parseDateComponents(dateStr);
+  const shifted = new Date(Date.UTC(year, month - 1, day + deltaDays));
+  return formatUtcCalendarDate(shifted);
+};
+
+export const getIstWeekRange = (dateStr) => {
+  const { year, month, day } = parseDateComponents(dateStr);
+  const anchor = new Date(Date.UTC(year, month - 1, day));
+  const offsetFromMonday = (anchor.getUTCDay() + 6) % 7;
+
+  const dates = [];
+  for (let i = 0; i < 7; i += 1) {
+    const dayDate = new Date(Date.UTC(year, month - 1, day - offsetFromMonday + i));
+    dates.push(formatUtcCalendarDate(dayDate));
+  }
+
+  return {
+    weekStart: dates[0],
+    weekEnd: dates[6],
+    dates,
+  };
+};
 
 export const buildDailySlots = (dateStr, approvedBookings = [], now = new Date()) => {
   const nowMs = now.getTime();

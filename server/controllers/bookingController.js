@@ -4,6 +4,8 @@ import {
   createBookingRequest,
   getBookingById as findBookingById,
   getResourceAvailability as fetchResourceAvailability,
+  getResourceAvailabilitySuggestions as fetchResourceAvailabilitySuggestions,
+  getResourceWeeklyAvailability as fetchResourceWeeklyAvailability,
   listAllBookings,
   listMyBookings,
   rejectBooking as rejectBookingRecord,
@@ -20,6 +22,42 @@ export const getResourceAvailability = async (req, res, next) => {
     res.status(200).json({
       success: true,
       ...availability,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getResourceWeeklyAvailability = async (req, res, next) => {
+  try {
+    const availability = await fetchResourceWeeklyAvailability({
+      resourceId: req.params.id,
+      date: req.validatedQuery.date,
+      isAdmin: req.user.role === 'admin',
+    });
+
+    res.status(200).json({
+      success: true,
+      ...availability,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getResourceAvailabilitySuggestions = async (req, res, next) => {
+  try {
+    const result = await fetchResourceAvailabilitySuggestions({
+      resourceId: req.params.id,
+      date: req.validatedQuery.date,
+      startHour: req.validatedQuery.startHour,
+      durationHours: req.validatedQuery.durationHours,
+      isAdmin: req.user.role === 'admin',
+    });
+
+    res.status(200).json({
+      success: true,
+      ...result,
     });
   } catch (error) {
     next(error);

@@ -7,6 +7,46 @@ export const getTodayIstDateString = (now = new Date()) => {
   return `${ist.getUTCFullYear()}-${pad2(ist.getUTCMonth() + 1)}-${pad2(ist.getUTCDate())}`;
 };
 
+export const shiftIstDateString = (dateStr, deltaDays) => {
+  const [year, month, day] = dateStr.split('-').map(Number);
+  const shifted = new Date(Date.UTC(year, month - 1, day + deltaDays));
+  return `${shifted.getUTCFullYear()}-${pad2(shifted.getUTCMonth() + 1)}-${pad2(shifted.getUTCDate())}`;
+};
+
+export const getIstWeekStartString = (dateStr) => {
+  const [year, month, day] = dateStr.split('-').map(Number);
+  const anchor = new Date(Date.UTC(year, month - 1, day));
+  const offsetFromMonday = (anchor.getUTCDay() + 6) % 7;
+  return shiftIstDateString(dateStr, -offsetFromMonday);
+};
+
+export const formatIstDayHeader = (dateStr) => {
+  const date = new Date(`${dateStr}T00:00:00+05:30`);
+  if (Number.isNaN(date.getTime())) {
+    return { weekday: '—', shortDate: dateStr };
+  }
+
+  const weekday = new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    weekday: 'short',
+  }).format(date);
+
+  const shortDate = new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+  }).format(date);
+
+  return { weekday, shortDate };
+};
+
+export const formatIstWeekRangeLabel = (weekStart, weekEnd) => {
+  if (!weekStart || !weekEnd) {
+    return '—';
+  }
+  return `${formatIstDate(`${weekStart}T00:00:00+05:30`)} – ${formatIstDate(`${weekEnd}T00:00:00+05:30`)} (IST)`;
+};
+
 export const formatIstDate = (isoValue) => {
   if (!isoValue) {
     return '—';

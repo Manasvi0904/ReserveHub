@@ -1117,4 +1117,47 @@ describe('Booking management API (/api/bookings & /api/resources/:id/availabilit
     const availAfterCancelBody = await availAfterCancel.json();
     assert.equal(availAfterCancelBody.slots.find((s) => s.startHour === 10).isAvailable, true);
   });
+
+  it('enforces maximum 8 consecutive hours booking duration policy across creation', async () => {
+    const policyDate = futureIstDate(15);
+    const labId = activeLab._id.toString();
+
+    // 9 and 12 consecutive hours -> rejected with 400
+    for (const hours of [9, 12]) {
+      const endHour = String(8 + hours).padStart(2, '0');
+      const rejectRes = await fetch(`${baseUrl}/api/bookings`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${facultyToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          resourceId: labId,
+          startTime: `${policyDate}T08:00:00+05:30`,
+          endTime: `${policyDate}T${endHour}:00:00+05:30`,
+          purpose: `Exceeds max booking duration (${hours}h)`,
+        }),
+      });
+      assert.equal(rejectRes.status, 400);
+      const rejectBody = await rejectRes.json();
+      assert.equal(rejectBody.success, false);
+      assert.match(rejectBody.message, /8 consecutive hours/i);
+    }
+
+    // 8 consecutive hours (08:00-16:00 IST) -> allowed (201)
+    const maxAllowedRes = await fetch(`${baseUrl}/api/bookings`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${facultyToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        resourceId: labId,
+        startTime: `${policyDate}T08:00:00+05:30`,
+        endTime: `${policyDate}T16:00:00+05:30`,
+        purpose: 'Full-day 8-hour Seminar Workshop',
+      }),
+    });
+    assert.equal(maxAllowedRes.status, 201);
+  });
 });

@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import mongoose from 'mongoose';
 import env from './config/env.js';
 import { errorHandler, notFound } from './middleware/errorMiddleware.js';
+import adminAnalyticsRoutes from './routes/adminAnalyticsRoutes.js';
 import adminUserRoutes from './routes/adminUserRoutes.js';
 import { createAuthRouter } from './routes/authRoutes.js';
 import bookingRoutes from './routes/bookingRoutes.js';
@@ -52,6 +53,7 @@ export const createApp = (options = {}) => {
 
   app.use('/api/auth', createAuthRouter(options.authRateLimit));
   app.use('/api/admin/users', adminUserRoutes);
+  app.use('/api/admin/analytics', adminAnalyticsRoutes);
   app.use('/api/resources', resourceRoutes);
   app.use('/api/bookings', bookingRoutes);
 
