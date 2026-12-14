@@ -1,203 +1,120 @@
 # Code0 Development Experience Log
 
-This document records actual development activities performed with Code0 while building **ReserveHub**. Keep entries factual and log only genuine prompts, outputs, verifications, and manual edits.
+This document records how I used the **CodeZero (`Code0`) VS Code extension** during the development of **ReserveHub**, alongside independent verification, code edits, automated test execution (`node:test`), static linting (`oxlint`), and live E2E validation performed with **Antigravity**.
+
+Throughout the project, Code0 served strictly as a read-only external reviewer and architecture advisor. Every Code0 finding or suggestion was inspected line-by-line against the actual repository source code before I accepted, rejected, or deferred any change.
 
 ---
 
-## Activity Template
+## Complete Activity Index (`Activity 1`–`Activity 9`)
 
-### Activity <Number>: <Short Title>
-
-- **Activity Number & Date:** #<Number> — YYYY-MM-DD
-- **Development Phase:** Phase <Number> (<Phase Name>)
-- **Task Objective:**
-  - 
-- **Actual Code0 Prompt or Workflow:**
-  - 
-- **Code0 Contribution:**
-  - 
-- **Files Affected:**
-  - 
-- **Independent Verification Performed:**
-  - 
-- **Manual Corrections or Modifications:**
-  - 
-- **Actual Outcome:**
-  - 
-- **Evidence or Screenshots (if available):**
-  - 
-- **Lessons Learned:**
-  - 
+| Activity | Phase & Focus | Supporting Report | Primary Outcome |
+| --- | --- | --- | --- |
+| **Activity 1** | Phase 2 Backend & DB Foundation | [evidence/activity-01-review.md](evidence/activity-01-review.md) | Accepted `H3`, `M7`, `M8` (`env.js` & `db.js` error propagation); rejected `Booking.js` `endTime` rewrite |
+| **Activity 2** | Phase 1–2 Schema Revision Verification | [activity-02-review.md](activity-02-review.md) | Accepted `M4` (`Resource.js` dynamic category error); rejected stale `C1`, `H3`, `H4`, `M10` (`38/38` tests) |
+| **Activity 3** *(Selected)* | Phase 3 Authentication & Authorization | [evidence/activity-03-review.md](evidence/activity-03-review.md) | Conditional pass; implemented `3` `authMiddleware.js` guards + supplementary audit (`69/69` tests) |
+| **Activity 4** | Phase 4 Admin User Approval APIs | [evidence/activity-04-review.md](evidence/activity-04-review.md) | Broad pass hit ~50k-token loop (`6m 15s`); focused pass verified `F1`–`F3` as implemented/false positives (`77/77` tests) |
+| **Activity 5** | Phase 5 Resource Management | [reviews/activity-05-review.md](reviews/activity-05-review.md) | `0` Critical/High/Medium, `2` Low (`L1` retained by design, `L2` deferred); `85/85` tests |
+| **Activity 6** *(Selected)* | Phase 6 Booking & Slot Availability | [reviews/activity-06-review.md](reviews/activity-06-review.md) | Fixed `F5` & `F6` (pending unique index & startup `init()`); disproved `7` false positives (`94/94` tests, `16/16` E2E) |
+| **Activity 7** *(Selected)* | Phase 7 Frontend & Integration | [reviews/activity-07-review.md](reviews/activity-07-review.md) | Accepted `F1` & `F2`, rejected `F3` & `F5`, deferred `F4` (`46/46` browser E2E, `94/94` tests) |
+| **Activity 8** *(Selected)* | Phase 8 Security Hardening | [reviews/activity-08-review.md](reviews/activity-08-review.md) | Rejected `F3`–`F5`, confirmed `F6`–`F8`, deferred `F1`–`F2`; `0` extra edits (`99/99` tests, `8/8` smoke E2E) |
+| **Activity 9** *(Selected)* | Phase 9 Analytics, Calendar & Suggestions | [reviews/activity-09-review.md](reviews/activity-09-review.md) | Intermediate pass: `0/9` confirmed bugs (rejected CSV `window.location.href`); final pass inconclusive -> Phase 9.7 (`113/113` tests) |
 
 ---
 
-## Summary of Code0 Usage & Independently Verified Examples
+## Five Selected Assessment Activities (Detailed Showcase)
 
-CodeZero (`Code0`) was used across ReserveHub development as an external review and architecture-feedback assistant. Every Code0 suggestion was independently checked against the actual repository source code, Express/MongoDB runtime behavior, and automated tests before any edits were accepted:
+These five activities represent the strongest evidence of how I worked with Code0 across backend security, concurrency control, frontend UX hardening, rate-limit architecture, and critical evaluation of inaccurate AI suggestions.
 
-- **Accepted & Verified Security Defense-in-Depth ([Activity 3](evidence/activity-03-review.md)):** Code0 flagged missing `exp` validation, case-sensitive `Bearer` scheme checks, and missing `approvalStatus === 'approved'` verification inside `authorizeRoles`. Independent inspection confirmed all three were valuable low-risk improvements, implemented them in `server/middleware/authMiddleware.js`, and added regression tests in `server/tests/auth.middleware.test.js`.
-- **Accepted & Verified Concurrency & Startup Index Hardening ([Activity 6](reviews/activity-06-review.md)):** After confirming 7 other findings in that pass were false positives, independent checks confirmed `F5` (concurrent duplicate `pending` submission race) and `F6` (MongoDB index creation not awaited before `app.listen`) were real gaps; both were fixed via `{ userId: 1, resourceId: 1, startTime: 1 }` partial unique indexing in `server/models/Booking.js` and `Promise.all([User.init(), Resource.init(), Booking.init()])` in `server/server.js`.
-- **Accepted & Verified UI Robustness Fixes ([Activity 7](reviews/activity-07-review.md)):** Code0 identified clickable `Book Now` navigation on inactive `ResourceCard` items (`F1`) and silently ignored resource-filter errors in `AdminBookingsPage.jsx` (`F2`); both were implemented cleanly with `Retry` recovery while keeping approved resource defaults unchanged (`F3`, `F5` rejected).
-- **Rejected Outdated or Architecture-Incompatible Findings ([Activity 8](reviews/activity-08-review.md) & [Activity 9](reviews/activity-09-review.md)):** Independent source inspection rejected false/breaking recommendations — including Activity 8 `F4` (claiming test rate-limit isolation could be removed, which would break `auth.register.test.js`), Activity 9 Findings `3` & `4` (claiming IST week utilities and React hook dependencies were missing when both existed in `slotTime.js`, `dateTime.js`, and `ResourceBookingPage.jsx`), and Activity 9 Finding `9` (recommending `window.location.href` for CSV downloads, which omits Axios `Authorization: Bearer` headers in `apiClient.js` and would trigger guaranteed HTTP `401` errors).
+### 1. Activity 3 — Phase 3 Authentication & Authorization Review
+- **Development Task / Problem:** After implementing public `faculty`/`club_head` registration, login, `GET /api/auth/me`, `protect`, `authorizeRoles`, and `seedAdmin.js` (and checking `10` Postman scenarios), I needed to validate the auth pipeline for missing edge cases, token verification weaknesses, and RBAC bypass risks.
+- **How Code0 Assisted:** I ran a Code0 review on the Phase 3 authentication changes. Code0 issued a **conditional pass** with no Critical or High findings.
+- **Code0 Findings & Limitations:**
+  1. Flagged that `authorizeRoles` checked `req.user` and `req.user.role` without independently re-checking `req.user.approvalStatus === 'approved'`.
+  2. Flagged that `jwt.verify()` accepted tokens signed without an `exp` claim unless `exp` presence was explicitly verified.
+  3. Flagged that Bearer header parsing (`parts[0] !== 'Bearer'`) was case-sensitive rather than case-insensitive.
+  4. *Limitation:* Code0 produced repetitive commentary and left core files (`authService.js`, `authValidator.js`, `User.js`, `env.js`, `app.js`, `seedAdmin.js`, and auth test suites) uninspected.
+- **Independent Verification Performed:** With Antigravity, I audited every file Code0 skipped (`bcryptjs` `10`-round hashing, dummy-hash login comparison, `HS256` JWT signing, `restrictions` against public admin signup, `72`-byte UTF-8 password checks, and `reservehub_test` isolation), implemented all three middleware checks in `server/middleware/authMiddleware.js`, added `2` focused regression tests in `server/tests/auth.middleware.test.js`, and ran `npm.cmd test`.
+- **Final Outcome:**
+  - **Accepted & Implemented:** All `3` defense-in-depth middleware improvements (`authMiddleware.js`).
+  - **Deferred:** Brute-force rate limiting and password-change token revocation (`passwordChangedAt`), deferred to Phase 8 / production hardening.
+  - **Test Baseline:** `69/69` backend tests passed across `11` suites ([evidence/activity-03-review.md](evidence/activity-03-review.md)).
 
-**Complete Activity Index:** [Activity 1](evidence/activity-01-review.md) · [Activity 2](activity-02-review.md) · [Activity 3](evidence/activity-03-review.md) · [Activity 4](evidence/activity-04-review.md) · [Activity 5](reviews/activity-05-review.md) · [Activity 6](reviews/activity-06-review.md) · [Activity 7](reviews/activity-07-review.md) · [Activity 8](reviews/activity-08-review.md) · [Activity 9](reviews/activity-09-review.md)
+### 2. Activity 6 — Phase 6 Booking Concurrency & Index Initialization Review
+- **Development Task / Problem:** Implementing fixed `Asia/Kolkata` (`08:00–20:00`) booking slots, single-level admin approvals, owner cancellation, and race-condition prevention against double-bookings without relying on replica-set transactions.
+- **How Code0 Assisted:** Code0 reviewed `Booking.js`, `slotTime.js`, `bookingValidator.js`, `bookingService.js`, `bookingController.js`, `bookingRoutes.js`, `resourceRoutes.js`, `app.js`, `server.js`, `errorMiddleware.js`, and tests, returning **`11` findings (`F1`–`F10`)**.
+- **Code0 Findings:** Raised critical/high claims (`F1`–`F4`, `F7`, `F8a`, `F10`) alleging missing role guards, missing approved partial unique indexes, missing operating-hour validation, missing inactive-resource handling, and missing ownership checks, plus two concurrency/startup points (`F5` missing DB guard for concurrent same-user duplicate `pending` requests; `F6` Mongoose index builds starting asynchronously after `app.listen`).
+- **Independent Verification Performed:** With Antigravity, I traced every line of the controller–validator–service–model call chain (`bookingRoutes.js`, `Booking.js`, `bookingService.js`, `slotTime.js`) and inspected existing `bookings.test.js` and `db.integration.test.js` suites. I ran `Promise.all` race tests, verified MongoDB indexes in `reservehub_e2e_verify.bookings`, executed `16` live HTTP scenarios via `fetch`, and ran `npm.cmd test`.
+- **Final Outcome:**
+  - **Rejected (`7` False Positives — `F1`, `F2`, `F3`, `F4`, `F7`, `F8a`, `F10`):** Verified every control was already implemented and tested.
+  - **Retained by Design (`2` — `F8b`, `F9`):** Preserved free-text trimmed `purpose` (`1–500` chars) and resource deactivation preserving historical/existing bookings while blocking `approveBooking` when inactive (`409`).
+  - **Accepted & Fixed (`2` Real Defects — `F5`, `F6`):** Added `{ userId: 1, resourceId: 1, startTime: 1 }` partial unique pending index (`Booking.js` + `11000` -> `409` handling in `bookingService.js`) and explicit `await Promise.all([User.init(), Resource.init(), Booking.init()])` before `app.listen` (`server.js`).
+  - **Verified Result:** `94/94` backend tests (`14` suites) and `16/16` live HTTP E2E checks passed cleanly ([reviews/activity-06-review.md](reviews/activity-06-review.md)).
 
----
+### 3. Activity 7 — Phase 7 Frontend Development & Integration Review
+- **Development Task / Problem:** Reviewing the complete React `19` + Vite SPA (`client/`) across authentication context, Axios interceptors, role-protected routes, booking pages, and admin management tables before moving to security hardening.
+- **How Code0 Assisted:** Code0 reviewed the Phase 7 frontend tree and reported **`5` findings (`0` Critical, `0` High, `1` Medium `F1`, `4` Low `F2`–`F5`)**.
+- **Code0 Findings:**
+  - `F1` (Medium): `ResourceCard.jsx` rendered a clickable `Book Now` link even when `resource.isActive === false`.
+  - `F2` (Low): `AdminBookingsPage.jsx` silently ignored failures when loading resource filter options (`.catch(() => {})`).
+  - `F3` (Low): New resource modal initialized capacity to `'10'` and `isActive: true`.
+  - `F4` (Low trade-off): JWT stored in `localStorage` instead of `HttpOnly` cookies.
+  - `F5` (Low): `MyBookingsPage.jsx` did not duplicate a frontend `booking.userId === currentUser.id` check before showing Cancel.
+- **Independent Verification Performed:** I checked the exact JSX/service lines with Antigravity, tested inactive fixture cards and simulated `500` resource-filter failures with **Retry** recovery in a live browser against an isolated proxy (`reservehub_test`), ran `oxlint` and `vite build`, ran `94` backend tests, and completed `46/46` desktop (`1280x800`) and mobile (`390x844`) browser E2E scenarios (`44` live backend + `2` controlled fixtures on `reservehub_phase7_e2e_verify`).
+- **Final Outcome:**
+  - **Accepted & Fixed (`F1`, `F2`):** Rendered a disabled `Unavailable` button for inactive `ResourceCard`s and surfaced an isolated non-blocking warning `AlertBanner` with a `Retry` button in `AdminBookingsPage.jsx` while keeping `409` booking error alerts intact.
+  - **Rejected (`F3`, `F5`):** Kept editable validated modal defaults (`F3`) and skipped redundant frontend ownership filters since `/api/bookings/my` and `PATCH /cancel` enforce ownership server-side (`F5`).
+  - **Deferred (`F4`):** Kept `localStorage` (`reservehub_token`) as an explicit SPA assessment trade-off ([reviews/activity-07-review.md](reviews/activity-07-review.md)).
 
-## Recorded Activities
+### 4. Activity 8 — Phase 8 Security Hardening Review
+- **Development Task / Problem:** After implementing authentication rate limiting (`express-rate-limit`), HTTP security headers (`helmet`), `16kb` JSON payload bounds (`413`), stale-state list refreshes (`preserveError`), and registration `maxLength` parity, I requested a security review of the hardening changes.
+- **How Code0 Assisted:** Code0 reported **`0` Critical, `0` High, `2` Medium (`F1`, `F2`), and `6` Low (`F3`–`F8`)** findings across server security middleware and frontend validation updates.
+- **Code0 Findings:**
+  - `F1` (Medium): `16kb` JSON body limit applied globally rather than only to auth routes.
+  - `F2` (Medium): In-memory `MemoryStore` resets on restart and is single-process only.
+  - `F3` (Low): Claimed `helmet()` omitted Content Security Policy by default.
+  - `F4` (Low): Claimed `env.nodeEnv === 'test'` rate-limit headroom (`1000`) in `authRoutes.js` was redundant.
+  - `F5` (Low): Suggested extra `429`/`413` special-casing inside `extractErrorMessage`.
+  - `F6`–`F8` (Low): Confirmed frontend `maxLength` parity, `preserveError` error-state handling, and security test coverage.
+- **Independent Verification Performed:** With Antigravity, I inspected `server/node_modules/helmet/index.mjs` (lines `314–318`), `authRoutes.js`, `auth.register.test.js` (`14` unmocked registration requests), and `errorUtils.js`. I re-ran `npm.cmd test` (`99/99` across `15` suites), `npm.cmd audit --omit=dev` (`0` vulnerabilities), `oxlint`, `vite build`, and `8/8` live browser smoke E2E checks (`reservehub_phase8_smoke_verify`).
+- **Final Outcome:**
+  - **Confirmed (`3` — `F6`–`F8`) & Zero Code Changes Required (`0` active bugs).**
+  - **Rejected (`3` — `F3`, `F4`, `F5`):** `helmet@9.0.0` already enables default CSP unless explicitly disabled (`F3`), removing test headroom would immediately break `auth.register.test.js` with HTTP `429` (`F4`), and `errorUtils.js` already surfaces `429`/`413` messages (`F5`).
+  - **Deferred (`2` — `F1`, `F2`):** Kept `16kb` payload guard (`>10×` larger than valid `<= 500`-char payloads) and documented `MemoryStore` as a known single-instance limitation.
+  - *(Note: Subsequent manual UI polish — `1–8`h multi-slot selection, modal cleanup, simplified user dashboard, and `slotStarts` legacy backfill — was implemented and verified directly afterward without Code0 review; see Section `4` of [reviews/activity-08-review.md](reviews/activity-08-review.md).)*
 
-### Activity 1: Backend Architecture Analysis and Code Review
-
-- **Activity Number & Date:** #1 — 2026-12-09
-- **Development Phase:** Phase 2 (Backend & Database Foundation)
-
-- **Task Objective:**
-  - Analyze the existing backend architecture, cross-file dependencies, database models, validation, error handling, and database seeding.
-  - Identify potential bugs, security risks, and maintainability improvements before API development.
-
-- **Actual Code0 Prompt or Workflow:**
-  - Used the CodeZero VS Code extension with OpenRouter's free model selection.
-  - Requested a read-only review of ten backend files, including architecture analysis, prioritized findings, file references, and recommended improvements.
-  - Submitted a follow-up prompt requesting a structured report and re-evaluation of booking date validation and concurrent booking prevention.
-
-- **Code0 Contribution:**
-  - Analyzed ten backend files and their dependencies.
-  - Explained the application startup flow, model relationships, centralized error handling, and database seeding.
-  - Reported 3 high-priority, 9 medium-priority, and 5 low-priority findings.
-  - Identified production CORS configuration risks, environment configuration gaps, and database connection error propagation issues.
-  - Highlighted future requirements for password hashing, referential integrity, NoSQL injection prevention, and double-booking prevention.
-
-- **Files Affected:**
-  - `server/config/env.js`
-  - `server/config/db.js`
-  - `server/server.js`
-  - `server/scripts/seed.js`
-  - CodeZero performed a read-only analysis. The above files were subsequently modified using Antigravity.
-
-- **Independent Verification Performed:**
-  - Evaluated CodeZero's recommendations using ChatGPT and verified selected findings through Antigravity-assisted tests.
-  - Tested valid and invalid production and development environment configurations.
-  - Verified successful database connections and startup failure handling.
-  - Verified seed-script cleanup during database connection failure.
-  - Confirmed repeated seeding did not create duplicate sample resources.
-  - Confirmed the health endpoint returned HTTP 200 with MongoDB connected.
-  - Re-tested invalid booking dates and fractional resource capacity.
-
-- **Manual Corrections or Modifications:**
-  - Accepted findings H3, M7, and M8 for implementation.
-  - Required an explicit valid frontend origin in production.
-  - Refactored database connection error propagation to allow caller-level cleanup.
-  - Rejected the proposed Booking date validator change because existing Mongoose casting and validation tests rejected invalid dates.
-  - Retained integer capacity validation because minimum-value validation alone does not reject fractional values.
-  - Identified that a transaction containing only an overlap query and insertion does not necessarily prevent concurrent double bookings.
-  - Selected and reviewed the improvements with ChatGPT assistance; implementation was performed using Antigravity rather than direct manual source-code edits.
-
-- **Actual Outcome:**
-  - Improved production configuration validation and database error handling.
-  - Confirmed existing model validators behaved correctly in the tested scenarios.
-  - Preserved existing backend functionality.
-  - All reported targeted regression tests passed.
-  - Deferred authentication, API security, and booking concurrency requirements to their respective development phases.
-
-- **Evidence or Screenshots (if available):**
-  - [CodeZero backend review report](evidence/activity-01-review.md)
-  - CodeZero review screenshot captured during the activity.
-
-- **Lessons Learned:**
-  - AI-assisted repository analysis helps identify architectural risks and cross-file dependencies.
-  - AI-generated recommendations must be independently evaluated and tested before implementation.
-  - Mongoose casting and custom validation serve different purposes.
-  - Database indexes and transactions alone do not necessarily prevent overlapping reservations.
-  - Reusable database connection functions should allow callers to handle errors and cleanup appropriately.
+### 5. Activity 9 — Phase 9 Enhancements Verification & Inconclusive Final Pass
+- **Development Task / Problem:** Validating Phase 9 features—Admin Analytics (`GET /api/admin/analytics` + dashboard bars), Monday–Sunday Weekly Resource Availability (`/availability/week` + calendar grid), and Smart Alternative Slot Suggestions (`/availability/suggestions` + automatic `409` recovery)—followed by final pre-submission regression review.
+- **How Code0 Assisted & Where It Struggled:**
+  - **Intermediate Review Pass (`9` Findings):** Evaluated Admin Analytics and Weekly Calendar implementation before Phase 9.5, producing `9` claims—none of which held up upon source inspection.
+  - **Final Review Pass (Inconclusive):** Experienced severe response latency and entered a repetitive generation loop without reaching a completed report, requiring manual termination.
+- **Code0 Findings Audited (`9` Intermediate Claims):**
+  - Claimed inactive resources appeared in `topResources` (`#1`) and analytics lacked date filters (`#5`) -> valid observations of intentional Phase 9.2 design (`(Inactive)` is labeled in UI).
+  - Claimed weekly availability used `start`/`end` (`#2`), IST week utilities (`#3`) and hook dependencies (`#4`) were missing, test suites didn't exist (`#7`), and only `94/14` tests / partial features existed (`#6`, `#8`) -> factually incorrect/outdated against the current working tree.
+  - Recommended putting CSV export in `adminUserRoutes` and downloading via `window.location.href` (`#9`) -> **architecture-incompatible bug risk**, since ReserveHub uses Axios `Authorization: Bearer` headers (`localStorage`) rather than auth cookies (`window.location.href` omits headers and would fail with HTTP `401`).
+- **Independent Verification Performed:** Because the intermediate claims conflicted with the files on disk and the final Code0 pass did not finish, I verified the codebase independently with Antigravity: checked line numbers across `adminAnalyticsService.js`, `slotTime.js`, `dateTime.js`, `ResourceBookingPage.jsx`, and `apiClient.js`; identified and fixed the `9–12`h vs `1–8`h booking limit inconsistency (`MAX_BOOKING_HOURS = 8`) in `slotTime.js`, `bookingValidator.js`, and `ResourceBookingPage.jsx` with new regression tests; ran `npm.cmd test` (`113/113` across `18` suites on `reservehub_test`), `npm.cmd run lint` (`0` warnings/errors across `44` files), `npm.cmd run build`, `npm.cmd audit --omit=dev` (`0` vulnerabilities in `server/` and `client/`), and live browser E2E (`reservehub_phase9_final_e2e`).
+- **Final Outcome:**
+  - **Accepted From Code0 Activity 9:** `0` (`0/9` intermediate claims led to edits; `Finding 9` explicitly rejected).
+  - **Final Quality Sign-Off:** Achieved through Phase 9.7 independent source review, the `8`-hour duration fix, `113/113` backend tests, and live isolated E2E verification ([reviews/activity-09-review.md](reviews/activity-09-review.md)).
 
 ---
 
-### Activity 3: Phase 3 Authentication & Authorization Review and Supplementary Verification
+## Earlier Recorded Activities (`Activities 1 & 4` Preserved)
 
-- **Activity Number & Date:** #3 — 2026-12-09
-- **Development Phase:** Phase 3 (Authentication and Authorization)
+### Activity 1: Backend Architecture Analysis and Code Review (`2026-12-09`)
+- **Phase:** Phase 2 (Backend & Database Foundation) — [evidence/activity-01-review.md](evidence/activity-01-review.md)
+- **Summary:** I asked Code0 for a read-only review of `10` core backend files (`server.js`, `app.js`, `env.js`, `db.js`, models, error middleware, `seed.js`). Code0 flagged `3` high, `9` medium, and `5` low findings. With Antigravity testing, I accepted `H3`, `M7`, and `M8` (explicit `CLIENT_URL` validation in production and `connectDB()` error propagation so callers run `finally` cleanup), rejected Code0's suggested `Booking.js` `endTime` rewrite because Mongoose casting (`CastError`) and required checks already rejected invalid dates, and kept integer capacity validation.
 
-- **Task Objective:**
-  - Review the Phase 3 authentication implementation (`register`, `login`, `GET /api/auth/me`, `protect`, `authorizeRoles`, and `seedAdmin.js`) for security, correctness, and adherence to requirements.
-  - Independently verify files omitted from the AI review and implement targeted hardening fixes.
+### Activity 4: Phase 4 Admin User Approval Management Review (`2026-12-10`)
+- **Phase:** Phase 4 (Admin User Approval Management) — [evidence/activity-04-review.md](evidence/activity-04-review.md)
+- **Summary:** My initial broad Code0 prompt entered a repetitive loop and halted incomplete after ~50,000 tokens (`6` minutes `15` seconds). Re-running with a shorter focused prompt confirmed zero Critical issues and raised `F1`–`F3`, all of which Antigravity inspection verified as already fixed in Phase 3 (`authMiddleware.js`) or false positives (`findOneAndUpdate` conflict branches in `adminUserService.js`). All `77/77` automated tests (`12` suites), `8` Postman tests, and MongoDB Compass checks passed with `0` code changes.
 
-- **Actual Code0 Prompt or Workflow:**
-  - Used the CodeZero VS Code extension to review the Phase 3 authentication and authorization changes after implementing Steps 3.2–3.7 and running manual Postman tests.
-
-- **Code0 Contribution:**
-  - Issued a **conditional pass** verdict with no confirmed Critical or High severity findings.
-  - Flagged three valid low/defense-in-depth improvements:
-    1. Enforcing `approvalStatus === 'approved'` directly inside `authorizeRoles`.
-    2. Rejecting JWTs that lack a valid `exp` claim during verification.
-    3. Making the `Bearer` authentication scheme comparison case-insensitive.
-
-- **Files Affected:**
-  - `server/middleware/authMiddleware.js` (modified via Antigravity to apply the three targeted fixes)
-  - `server/tests/auth.middleware.test.js` (modified via Antigravity to add focused regression tests)
-
-- **Independent Verification Performed:**
-  - Because CodeZero's review was incomplete and contained repetitive analysis, Antigravity independently inspected all uninspected Phase 3 files (`server/services/authService.js`, `server/validators/authValidator.js`, `server/models/User.js`, `server/config/env.js`, `server/app.js`, `server/scripts/seedAdmin.js`, and all auth test suites) and confirmed no Critical or High severity defects.
-  - Ran the full automated backend test suite (`npm.cmd test` in `server/`) against the isolated `reservehub_test` database.
-  - Note: 10 manual Postman checks across `/api/auth/register`, `/api/auth/login`, and `/api/auth/me` also passed prior to the final review fixes.
-
-- **Manual Corrections or Modifications:**
-  - Implemented the three targeted improvements in `server/middleware/authMiddleware.js` and added regression coverage for missing-`exp` JWTs, case-insensitive `Bearer` schemes, and unapproved-user rejection inside `authorizeRoles`.
-  - Explicitly deferred rate limiting on auth routes and password-change token revocation to production hardening (Phase 8).
-
-- **Actual Outcome:**
-  - Final automated test suite passed: **69 passed, 0 failed, 0 skipped across 11 suites**.
-  - Phase 3 authentication and authorization completed cleanly with no Critical or High severity vulnerabilities.
-
-- **Evidence or Screenshots (if available):**
-  - [Phase 3 CodeZero review & supplementary verification report](evidence/activity-03-review.md)
-
-- **Lessons Learned:**
-  - Incomplete or repetitive AI reviews must be treated as partial inputs rather than full-codebase sign-offs; uninspected files still require direct verification.
-  - Defense-in-depth checks (validating `exp` claim presence and re-checking `approvalStatus` in `authorizeRoles`) harden authentication middleware with minimal complexity.
+*(Note: [Activity 2](activity-02-review.md) verified schema revisions and fixed the derived `RESOURCE_CATEGORIES` message `M4`; [Activity 5](reviews/activity-05-review.md) audited resource management with `0` Critical/High/Medium findings and `85/85` passing tests.)*
 
 ---
 
-### Activity 4: Phase 4 Admin User Approval Management Review
+## Observed Limitations of Code0 Across the Project
 
-- **Activity Number & Date:** #4 — 2026-12-10
-- **Development Phase:** Phase 4 (Admin User Approval Management)
-
-- **Task Objective:**
-  - Review Phase 4 admin user management endpoints (`/api/admin/users`) and their integration with Phase 3 authentication/authorization middleware.
-
-- **Actual Code0 Prompt or Workflow:**
-  - Ran an initial broad CodeZero review across the Phase 4 implementation and middleware.
-  - Followed up with a shorter, focused CodeZero review prompt after the initial run hit a repetitive loop.
-
-- **Code0 Contribution:**
-  - Initial broad review became repetitive and stopped without completing a final report after ~50,000 tokens and 6 minutes 15 seconds.
-  - Focused follow-up review reported zero Critical findings, verified allowlists, `ObjectId` checks, atomic `findOneAndUpdate` guards, admin exclusion, and password exclusion, and raised three findings (`F1`, `F2`, `F3`).
-
-- **Files Affected:**
-  - None (read-only verification confirmed no fixes were needed).
-
-- **Independent Verification Performed:**
-  - Antigravity inspected `server/middleware/authMiddleware.js` and `server/services/adminUserService.js` line-by-line against `F1`–`F3`.
-  - Ran `npm.cmd test` (`server/`): **77 passed, 0 failed, 0 skipped across 12 suites** (preserving all 69 prior tests).
-  - Verified `GET /api/health` returned HTTP `200`, completed **8 manual Postman tests**, and verified user/admin state in **MongoDB Compass** (approved faculty login succeeds, rejected club head login blocked, admin account unchanged).
-
-- **Manual Corrections or Modifications:**
-  - Confirmed `F1` and `F3` were already implemented in `authMiddleware.js` (CodeZero referenced pre-Phase-3-fix behavior/line numbers).
-  - Confirmed `F2` was a false positive because `findOneAndUpdate` atomically commits `'approved'`/`'rejected'`, causing losing concurrent requests to hit the specific `409` branches (`lines 93–109`) rather than the line-111 fallback.
-  - Rejected unnecessary edits; left existing tested implementation unchanged.
-
-- **Actual Outcome:**
-  - Zero active defects confirmed; Phase 4 completed cleanly with all 77 automated tests, 8 Postman tests, and MongoDB Compass checks passing.
-
-- **Evidence or Screenshots (if available):**
-  - [Phase 4 CodeZero review & verification evidence](evidence/activity-04-review.md)
-
-- **Lessons Learned:**
-  - Shorter, focused review prompts produce actionable results without exhausting token/time budgets or entering repetitive loops.
-  - AI-generated findings must always be manually verified against the current working tree before making code changes, as stale snapshots or misread control flow can cause false positives.
-
-### Repetitive Generation and Response Latency (Final Review Attempt — Inconclusive)
-
-During the final backend review of ReserveHub (following Phases 9.2–9.5), Code0 repeatedly generated identical analysis without reaching a meaningful conclusion and experienced prolonged response latency, requiring manual termination. **Code0 did not complete the final review pass**, and [Activity 9](reviews/activity-09-review.md) documents both the `9` independently verified intermediate findings (all `9` rejected/intentional/outdated with `0` confirmed bugs) and the **Phase 9.7 independent regression verification** (`113/113` passing backend tests across `18` suites, consistent `8`-hour maximum booking enforcement fix, `0` frontend `oxlint` warnings/errors across `44` files, clean Vite build, `0` production dependency vulnerabilities, and full live isolated E2E verification) used to validate submission readiness.
-
-This reinforced the importance of focused prompts, direct source-code inspection, and automated + live E2E verification rather than relying solely on AI-generated reviews. The underlying cause of the repetitive generation could not be established.
+1. **Repetitive Loops & Prolonged Latency:** In Activity 3 (partial repetition), Activity 4 (~50,000-token incomplete run), and the final Activity 9 pass (inconclusive after prolonged latency), broad multi-file prompts caused Code0 to loop or stall without finishing.
+2. **Stale Snapshots & Missed Untracked Working-Tree Files:** In Activities 2, 4, 8, and 9, Code0 reported outdated line references (`94/14` tests, missing utilities/tests) rather than reading uncommitted/untracked files accurately.
+3. **False Positives & Incompatible Recommendations:** Activity 6 (`7/11` false positives), Activity 8 (`F3` CSP misreading `helmet@9.0.0`, `F4` test rate-limit claim), and Activity 9 (`Finding 9` `window.location.href` download incompatible with Bearer JWT auth) reinforced why every AI review suggestion must be verified directly against the codebase and tests before modifying code.
