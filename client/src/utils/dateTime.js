@@ -109,3 +109,38 @@ export const isBookingCancellable = (booking) => {
   const startMs = new Date(booking.startTime).getTime();
   return Number.isFinite(startMs) && startMs > Date.now();
 };
+
+export const formatRelativeTime = (isoValue, nowMs = Date.now()) => {
+  if (!isoValue) {
+    return '—';
+  }
+  const timestamp = new Date(isoValue).getTime();
+  if (!Number.isFinite(timestamp)) {
+    return '—';
+  }
+
+  const diffSeconds = Math.max(0, Math.floor((nowMs - timestamp) / 1000));
+  if (diffSeconds < 60) {
+    return 'Just now';
+  }
+
+  const diffMinutes = Math.floor(diffSeconds / 60);
+  if (diffMinutes < 60) {
+    return `${diffMinutes}m ago`;
+  }
+
+  const diffHours = Math.floor(diffMinutes / 60);
+  if (diffHours < 24) {
+    return `${diffHours}h ago`;
+  }
+
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays === 1) {
+    return 'Yesterday';
+  }
+  if (diffDays < 7) {
+    return `${diffDays}d ago`;
+  }
+
+  return formatIstDate(isoValue);
+};

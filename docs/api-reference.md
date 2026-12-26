@@ -387,3 +387,61 @@ Exports all bookings matching active filters (sorted by `startTime` descending, 
   "adminNote": "Approved for departmental workshop."
 }
 ```
+
+---
+
+## In-App Notifications (`/api/notifications`)
+
+Requires authentication and account approval (`protect` on all `/api/notifications*` routes). Available to approved `faculty`, `club_head`, and `admin` users. Pending/rejected accounts receive `403 Forbidden`, unauthenticated requests receive `401 Unauthorized`, and all queries/mutations are strictly scoped server-side to `req.user._id`.
+
+**Supported Event Types & Recipient Routing:**
+- To approved `admin` accounts: `account_registration` *(new public `faculty` or `club_head` signup)*, `booking_requested` *(new pending booking)*, `booking_cancelled` *(owner cancels a booking)*.
+- To target requester (`faculty` / `club_head` / `admin`): `account_approved`, `account_rejected`, `booking_approved`, `booking_rejected`.
+
+| Method & Path | Query Params / Path Params | Purpose | Status Codes |
+| --- | --- | --- | --- |
+| `GET /api/notifications` | Optional `?page` (`1..10000`, default `1`), `?limit` (`1..50`, default `10`; React bell uses `8`), `?unreadOnly=true\|false` (default `false`) | List caller's notifications sorted newest-first (`createdAt: -1, _id: -1`) with unread count & pagination metadata | `200`, `400`, `401`, `403` |
+| `GET /api/notifications/unread-count` | None | Return caller's live `{ unreadCount }` badge counter | `200`, `401`, `403` |
+| `PATCH /api/notifications/:id/read` | Param `:id` (`ObjectId`) | Mark a single notification as read (idempotent `200`; verifies ownership) and return updated `unreadCount` | `200`, `400`, `401`, `403`, `404` |
+| `PATCH /api/notifications/read-all` | None | Mark all unread notifications for the caller as read (`updateMany`) and return `{ modifiedCount, unreadCount }` | `200`, `401`, `403` |
+
+**Validation & Authorization Rules:**
+- `GET /api/notifications` rejects unexpected query keys, duplicate parameter arrays, non-string values, non-positive/out-of-range integers (`page > 10000` or `limit > 50`), and invalid `unreadOnly` strings with `400 Bad Request`.
+- `PATCH /api/notifications/:id/read` rejects malformed `ObjectId` params (`400`), returns `404 Notification not found` if missing or deleted concurrently, and returns `403` if the notification belongs to another `recipientId`.
+
+**`GET /api/notifications` Response Example (`200 OK`):**
+```json
+{
+  "success": true,
+  "notifications": [
+    {
+      "id": "65f1a2b3c4d5e6f7a8b9c0e2",
+      "recipientId": "65f1a2b3c4d5e6f7a8b9c0d0",
+      "type": "booking_approved",
+      "title": "Booking Approved",
+      "message": "Your booking for Smart Computing Lab on 2026-12-28 (09:00–11:00 IST) has been approved. Note: Projector and lab stations confirmed",
+      "relatedEntity": {
+        "entityType": "booking",
+        "entityId": "65f1a2b3c4d5e6f7a8b9c0d9"
+      },
+      "isRead": false,
+      "createdAt": "2026-12-26T10:15:00.000Z",
+      "updatedAt": "2026-12-26T10:15:00.000Z"
+    }
+  ],
+  "unreadCount": 1,
+  "pagination": {
+    "page": 1,
+    "limit": 8,
+    "total": 1,
+    "totalPages": 1,
+    "hasMore": false
+  }
+}
+```
+
+**`GET /api/notifications/unread-count` (`200 OK`):** `{ "success": true, "unreadCount": 1 }`
+
+**`PATCH /api/notifications/:id/read` (`200 OK`):** `{ "success": true, "notification": { ... "isRead": true, "readAt": "..." }, "unreadCount": 0 }`
+
+**`PATCH /api/notifications/read-all` (`200 OK`):** `{ "success": true, "modifiedCount": 3, "unreadCount": 0 }`

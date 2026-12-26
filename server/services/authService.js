@@ -5,6 +5,7 @@ import env from '../config/env.js';
 import User from '../models/User.js';
 import AppError from '../utils/AppError.js';
 import { sendPasswordResetEmail } from './emailService.js';
+import { notifyAdminsOfNewRegistration } from './notificationService.js';
 
 const SALT_ROUNDS = 10;
 export const RESET_TOKEN_TTL_MS = 15 * 60 * 1000;
@@ -74,6 +75,8 @@ export const registerUser = async (payload) => {
       department: payload.department,
       ...(payload.role === 'club_head' ? { clubName: payload.clubName } : {}),
     });
+
+    await notifyAdminsOfNewRegistration(createdUser);
 
     return sanitizeUser(createdUser);
   } catch (error) {

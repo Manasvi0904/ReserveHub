@@ -3,6 +3,11 @@ import Resource from '../models/Resource.js';
 import AppError from '../utils/AppError.js';
 import { buildCsvDocument } from '../utils/csvExport.js';
 import {
+  notifyAdminsOfBookingCancellation,
+  notifyAdminsOfNewBooking,
+  notifyUserOfBookingDecision,
+} from './notificationService.js';
+import {
   BOOKING_TIMEZONE,
   ONE_HOUR_MS,
   OPERATING_END_HOUR,
@@ -383,7 +388,9 @@ export const createBookingRequest = async ({
   }
 
   const populated = await Booking.findById(created._id).populate(BOOKING_POPULATE).lean();
-  return formatBooking(populated);
+  const formattedBooking = formatBooking(populated);
+  await notifyAdminsOfNewBooking(formattedBooking);
+  return formattedBooking;
 };
 
 export const listMyBookings = async ({ userId, filters = {} }) => {
@@ -558,7 +565,9 @@ export const approveBooking = async ({ bookingId, adminId, adminNote }) => {
   }
 
   if (updated) {
-    return formatBooking(updated);
+    const formattedBooking = formatBooking(updated);
+    await notifyUserOfBookingDecision({ booking: formattedBooking, status: 'approved' });
+    return formattedBooking;
   }
 
   const latest = await Booking.findById(bookingId).select('status').lean();
@@ -585,7 +594,9 @@ export const rejectBooking = async ({ bookingId, adminId, adminNote }) => {
     .lean();
 
   if (updated) {
-    return formatBooking(updated);
+    const formattedBooking = formatBooking(updated);
+    await notifyUserOfBookingDecision({ booking: formattedBooking, status: 'rejected' });
+    return formattedBooking;
   }
 
   const existing = await Booking.findById(bookingId).select('status').lean();
@@ -638,7 +649,9 @@ export const cancelBooking = async ({ bookingId, requesterId }) => {
     .lean();
 
   if (updated) {
-    return formatBooking(updated);
+    const formattedBooking = formatBooking(updated);
+    await notifyAdminsOfBookingCancellation(formattedBooking);
+    return formattedBooking;
   }
 
   const latest = await Booking.findById(bookingId)

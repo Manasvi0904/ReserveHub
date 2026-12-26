@@ -9,6 +9,7 @@ import adminBookingRoutes from './routes/adminBookingRoutes.js';
 import adminUserRoutes from './routes/adminUserRoutes.js';
 import { createAuthRouter } from './routes/authRoutes.js';
 import bookingRoutes from './routes/bookingRoutes.js';
+import notificationRoutes from './routes/notificationRoutes.js';
 import resourceRoutes from './routes/resourceRoutes.js';
 
 const DB_STATES = {
@@ -59,6 +60,7 @@ export const createApp = (options = {}) => {
   app.use('/api/admin/bookings', adminBookingRoutes);
   app.use('/api/resources', resourceRoutes);
   app.use('/api/bookings', bookingRoutes);
+  app.use('/api/notifications', notificationRoutes);
 
   app.use(notFound);
   app.use(errorHandler);

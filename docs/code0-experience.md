@@ -6,7 +6,7 @@ Throughout the project, Code0 served strictly as a read-only external reviewer a
 
 ---
 
-## Complete Activity Index (`Activity 1`–`Activity 11`)
+## Complete Activity Index (`Activity 1`–`Activity 12`)
 
 | Activity | Phase & Focus | Supporting Report | Primary Outcome |
 | --- | --- | --- | --- |
@@ -21,6 +21,7 @@ Throughout the project, Code0 served strictly as a read-only external reviewer a
 | **Activity 9** | Phase 9 Analytics, Calendar & Suggestions | [reviews/activity-09-review.md](reviews/activity-09-review.md) | Intermediate pass: `0/9` confirmed bugs (rejected CSV `window.location.href`); final pass inconclusive -> Phase 9.7 (`113/113` tests) |
 | **Activity 10** *(Selected)* | Enhancement Phase 1.3 Password Recovery Security Hardening | [reviews/activity-10-review.md](reviews/activity-10-review.md) | Hardened SMTP enumeration parity, concurrent rollback isolation, atomic `tokenVersion` JWT revocation, and browser token hygiene (`123/123` tests, live Mailpit & E2E) |
 | **Activity 11** | Enhancement Phase 2 Admin Booking CSV Export Review | [reviews/activity-11-review.md](reviews/activity-11-review.md) | Hardened formula-injection regex against leading whitespace/control chars, deferred `revokeObjectURL`, fixed CORS `Content-Disposition` exposure during browser E2E (`129/129` tests) |
+| **Activity 12** | Enhancement Phase 3 In-App Notification System Review | [reviews/activity-12-review.md](reviews/activity-12-review.md) | Code0 hit a repetitive loop after `10m 41s` and stopped incomplete; independent audit hardened polling/mark-read race guards, `404` checks, live unread counts, `MAX_PAGE = 10000`, and `DashboardLayout.css` desktop selector specificity (`135/135` tests, `12/12` browser E2E) |
 
 ---
 
@@ -99,7 +100,7 @@ These five activities represent the strongest evidence of how I worked with Code
 
 ---
 
-## Earlier & Additional Recorded Activities (`Activities 1, 4, 9 & 11` Preserved)
+## Earlier & Additional Recorded Activities (`Activities 1, 4, 9, 11 & 12` Preserved)
 
 ### Activity 1: Backend Architecture Analysis and Code Review (`2026-12-09`)
 - **Phase:** Phase 2 (Backend & Database Foundation) — [evidence/activity-01-review.md](evidence/activity-01-review.md)
@@ -117,12 +118,17 @@ These five activities represent the strongest evidence of how I worked with Code
 - **Phase:** Enhancement Phase 2 (Admin Booking CSV Export) — [reviews/activity-11-review.md](reviews/activity-11-review.md)
 - **Summary:** After implementing `GET /api/admin/bookings/export` and the authenticated Axios Blob download UI on `/admin/bookings`, review verified admin RBAC, filter parity, non-PII field selection, and route precedence while surfacing three Low hardening items: broadening `FORMULA_INJECTION_REGEX` in `server/utils/csvExport.js` to catch formulas preceded by newlines, control characters, and Unicode spaces; deferring `URL.revokeObjectURL` cleanup in `AdminBookingsPage.jsx`; and expanding `admin.bookingsExport.test.js` (`6` tests covering IST midnight rollover, single-bound/userId filters, and orphaned references), while deferring cursor streaming, extra export indexes, and UTF-8 BOM. Subsequent live Chrome E2E verification (`9/9` checks) also caught and fixed missing CORS `exposedHeaders: ['Content-Disposition']` in `server/app.js`, passing `129/129` backend tests across `20` suites.
 
+### Activity 12: Enhancement Phase 3 In-App Notification System Review (`2026-12-26`)
+- **Phase:** Enhancement Phase 3 (Role-Based In-App Notifications & Unread Tracking) — [reviews/activity-12-review.md](reviews/activity-12-review.md)
+- **Code0 Attempt vs. Independent Audit:** During Phase 3.3, a Code0 review pass entered an extended repetitive generation loop and was stopped incomplete after `10` minutes and `41` seconds without producing a usable report. Rather than fabricating Code0 findings, I recorded the inconclusive attempt transparently and conducted a full independent source audit, targeted hardening pass, and browser E2E verification with Antigravity.
+- **Independent Fixes & Verification Outcome:** Added monotonic `listSeqRef`/`unreadSeqRef` sequence guards and overlap locks in `client/src/components/layout/NotificationBell.jsx` so stale 30-second polls cannot overwrite mark-read state; added a concurrent-deletion `404` guard in `markNotificationAsRead` and replaced hardcoded `unreadCount: 0` with live `countDocuments` in `markAllNotificationsAsRead` (`server/services/notificationService.js`); capped `?page=` at `MAX_PAGE = 10000` (`400`) in `server/validators/notificationValidator.js`; expanded `server/tests/notifications.test.js` (`135/135` automated backend tests across `21` suites); and fixed a `.brand-link.dashboard-mobile-brand` CSS specificity issue in `client/src/layouts/DashboardLayout.css` uncovered while inspecting `17-admin-notifications.png` and `18-user-notifications.png` during `12/12` live Chrome E2E checks (`oxlint`: `0` issues across `48` files; `vite build`: `1.35s`).
+
 *(Note: [Activity 2](activity-02-review.md) verified schema revisions and fixed the derived `RESOURCE_CATEGORIES` message `M4`; [Activity 5](reviews/activity-05-review.md) audited resource management with `0` Critical/High/Medium findings and `85/85` passing tests.)*
 
 ---
 
 ## Observed Limitations of Code0 Across the Project
 
-1. **Repetitive Loops & Prolonged Latency:** In Activity 3 (partial repetition), Activity 4 (~50,000-token incomplete run), and the final Activity 9 pass (inconclusive after prolonged latency), broad multi-file prompts caused Code0 to loop or stall without finishing.
+1. **Repetitive Loops & Prolonged Latency:** In Activity 3 (partial repetition), Activity 4 (~50,000-token incomplete run), the final Activity 9 pass (inconclusive after prolonged latency), and Activity 12 (`10m 41s` repetitive loop stopped incomplete), broad multi-file prompts caused Code0 to loop or stall without finishing.
 2. **Stale Snapshots & Missed Untracked Working-Tree Files:** In Activities 2, 4, 8, and 9, Code0 reported outdated line references (`94/14` tests, missing utilities/tests) rather than reading uncommitted/untracked files accurately.
 3. **False Positives & Incompatible Recommendations:** Activity 6 (`7/11` false positives), Activity 8 (`F3` CSP misreading `helmet@9.0.0`, `F4` test rate-limit claim), and Activity 9 (`Finding 9` `window.location.href` download incompatible with Bearer JWT auth) reinforced why every AI review suggestion must be verified directly against the codebase and tests before modifying code.

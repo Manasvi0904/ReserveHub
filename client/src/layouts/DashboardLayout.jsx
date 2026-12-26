@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { CalendarDays, Menu } from 'lucide-react';
 import { Link, Outlet, useNavigate } from 'react-router-dom';
+import NotificationBell from '../components/layout/NotificationBell.jsx';
 import Sidebar from '../components/layout/Sidebar.jsx';
 import { useAuth } from '../hooks/useAuth.js';
 import './DashboardLayout.css';
@@ -18,24 +19,6 @@ function DashboardLayout() {
 
   return (
     <div className="dashboard-shell">
-      <header className="dashboard-mobile-bar">
-        <Link to="/" className="brand-link">
-          <span className="brand-icon-box" aria-hidden="true">
-            <CalendarDays size={18} />
-          </span>
-          <span>ReserveHub</span>
-        </Link>
-
-        <button
-          type="button"
-          className="mobile-menu-btn"
-          onClick={() => setSidebarOpen(true)}
-          aria-label="Open navigation menu"
-        >
-          <Menu size={20} aria-hidden="true" />
-        </button>
-      </header>
-
       <div
         className={`sidebar-backdrop ${sidebarOpen ? 'open' : ''}`}
         onClick={() => setSidebarOpen(false)}
@@ -50,6 +33,27 @@ function DashboardLayout() {
       />
 
       <main className="dashboard-main">
+        <header className="dashboard-top-bar">
+          <Link to="/" className="brand-link dashboard-mobile-brand">
+            <span className="brand-icon-box" aria-hidden="true">
+              <CalendarDays size={18} />
+            </span>
+            <span>ReserveHub</span>
+          </Link>
+
+          <div className="dashboard-top-actions">
+            {user?.id && <NotificationBell key={user.id} userId={user.id} />}
+            <button
+              type="button"
+              className="mobile-menu-btn"
+              onClick={() => setSidebarOpen(true)}
+              aria-label="Open navigation menu"
+            >
+              <Menu size={20} aria-hidden="true" />
+            </button>
+          </div>
+        </header>
+
         <div className="dashboard-content">
           <Outlet />
         </div>

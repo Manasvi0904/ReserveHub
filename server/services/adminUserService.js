@@ -1,5 +1,6 @@
 import User from '../models/User.js';
 import AppError from '../utils/AppError.js';
+import { notifyUserOfAccountDecision } from './notificationService.js';
 
 const MANAGED_ROLES = ['faculty', 'club_head'];
 
@@ -75,6 +76,11 @@ const transitionApprovalStatus = async ({
   ).lean();
 
   if (updatedUser) {
+    await notifyUserOfAccountDecision({
+      user: updatedUser,
+      targetStatus,
+      rejectionReason,
+    });
     return formatManagedUser(updatedUser);
   }
 
