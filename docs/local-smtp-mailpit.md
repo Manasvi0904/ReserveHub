@@ -93,3 +93,23 @@ Verified locally using `axllent.mailpit` `v1.35.1` (`windows/amd64`), `ReserveHu
 - **JWT Invalidation:** An active JWT issued before the password reset (`GET /api/auth/me` -> `200`) was rejected with HTTP `401` immediately after the reset, while a post-reset JWT returned `200`.
 - **Unknown Email & SMTP Failure Resilience:** Unregistered email requests returned an identical HTTP `200` body and queued zero Mailpit messages; stopping Mailpit (`127.0.0.1:1025` closed) still returned the identical generic `200` response, logged a redacted error without credentials or reset tokens, and rolled back the un-delivered token hash in MongoDB.
 - **Isolation & Regression Suite:** `reservehub` development database counts remained unchanged (`users: 7`, `resources: 17`, `bookings: 4`), `reservehub_mailpit_verify` was dropped cleanly, `.env` remains ignored by Git, and `npm.cmd test` in `server/` passed **123/123 tests across 19 suites** after isolating optional `SMTP_*` defaults in `server/tests/env.test.js`.
+
+---
+
+## 6. Optional Alternative: Live Gmail SMTP Setup
+
+**Mailpit remains the recommended zero-credential local option for assessment evaluators.** If you optionally want ReserveHub to send real password reset emails to an external Gmail inbox during local testing, configure Gmail SMTPS using placeholders only in `server/.env`:
+
+1. Enable **2-Step Verification** on the Google account used for sending.
+2. Generate a **16-character Google App Password** under Google Account Security (`App passwords`)—do not use your regular Google account password.
+3. Keep all unrelated variables in `server/.env` unchanged and replace only the `SMTP_*` values with:
+   ```env
+   SMTP_HOST=smtp.gmail.com
+   SMTP_PORT=465
+   SMTP_SECURE=true
+   SMTP_USER=YOUR_GMAIL_ADDRESS
+   SMTP_PASS=YOUR_GOOGLE_APP_PASSWORD
+   SMTP_FROM="ReserveHub <YOUR_GMAIL_ADDRESS>"
+   ```
+4. Confirm `server/.env` remains excluded by `.gitignore` and never commit personal credentials or App Passwords.
+5. Restart the backend (`cd server && npm run dev`) so Express reloads the updated `.env` configuration.

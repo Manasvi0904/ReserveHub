@@ -92,3 +92,15 @@ Verified unchanged per project policy:
 | **Frontend Production Build** | `npm.cmd run build` in `client/` (`vite build`) | **Succeeded** (`2342` modules transformed in `2.78s`) |
 | **Server Prod Dependencies** | `npm.cmd audit --omit=dev` in `server/` | **0 vulnerabilities found** |
 | **Client Prod Dependencies** | `npm.cmd audit --omit=dev` in `client/` | **0 vulnerabilities found** |
+
+---
+
+## 5. Subsequent Live Gmail SMTP & Password Recovery Verification (Post-Review)
+
+> **Distinction from Code0 Review:** Sections `1–4` record the Phase 1.3 Code0 review, targeted security fixes, and baseline (`123/123` automated tests, Mailpit sandbox verification). The checks below were performed **afterward** on `2026-12-26` strictly to verify live external Gmail SMTP delivery and end-to-end recovery behavior without altering application source code.
+
+- **Configuration & Transport Verification (`smtp.gmail.com:465`, `SMTP_SECURE=true`):** Using authenticated Gmail SMTP settings (`SMTP_USER`, Google App Password in `SMTP_PASS`, and `SMTP_FROM` configured privately in gitignored `server/.env`), `nodemailer.createTransport(...).verify()` succeeded (`true`), confirming TLS handshake and credential authentication without code changes to [server/config/env.js](../../server/config/env.js) or [server/services/emailService.js](../../server/services/emailService.js).
+- **Live Email Delivery & Password Recovery Workflow (`reservehub_gmail_verify`):**
+  - Submitted `POST /api/auth/forgot-password` for an isolated approved `faculty` test account configured with the `SMTP_USER` recipient address (`200 OK`), delivering **Reset your ReserveHub password** to the live Gmail inbox and confirming SHA-256 `resetPasswordTokenHash` + `15`-minute expiry persistence without rollback.
+  - Verified the live reset workflow across `/reset-password?token=...` in headless Chrome (`?token=` stripped immediately from the URL, `Password Updated` confirmation shown), **old password rejection** (`401`), **new password login** (`200`), **pre-reset JWT `tokenVersion` invalidation** (`GET /api/auth/me` -> `401`), and **single-use token replay rejection** (`400`), alongside actual Gmail inbox email reception and password recovery confirmation.
+  - Restarted the running `reservehub` dev backend to load updated environment settings, dropped `reservehub_gmail_verify`, and left development database records (`reservehub`) untouched.
