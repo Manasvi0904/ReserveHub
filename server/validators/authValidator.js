@@ -29,6 +29,30 @@ const requireNonEmptyString = (value, fieldLabel, maxLength) => {
   return trimmed;
 };
 
+const validateNormalizedEmail = (rawEmail) => {
+  const email = requireNonEmptyString(rawEmail, 'Email').toLowerCase();
+  if (!EMAIL_REGEX.test(email)) {
+    throw new AppError('Please provide a valid email address', 400);
+  }
+  return email;
+};
+
+const validatePasswordPolicy = (rawPassword) => {
+  if (typeof rawPassword !== 'string' || rawPassword.length === 0) {
+    throw new AppError('Password is required', 400);
+  }
+
+  if (rawPassword.length < 8) {
+    throw new AppError('Password must be at least 8 characters long', 400);
+  }
+
+  if (Buffer.byteLength(rawPassword, 'utf8') > 72) {
+    throw new AppError('Password cannot exceed 72 UTF-8 bytes', 400);
+  }
+
+  return rawPassword;
+};
+
 export const validateRegister = (req, _res, next) => {
   try {
     const body = req.body;
@@ -61,23 +85,8 @@ export const validateRegister = (req, _res, next) => {
       throw new AppError('Name must be at least 2 characters long', 400);
     }
 
-    const rawEmail = requireNonEmptyString(body.email, 'Email');
-    const email = rawEmail.toLowerCase();
-    if (!EMAIL_REGEX.test(email)) {
-      throw new AppError('Please provide a valid email address', 400);
-    }
-
-    if (typeof body.password !== 'string' || body.password.length === 0) {
-      throw new AppError('Password is required', 400);
-    }
-
-    if (body.password.length < 8) {
-      throw new AppError('Password must be at least 8 characters long', 400);
-    }
-
-    if (Buffer.byteLength(body.password, 'utf8') > 72) {
-      throw new AppError('Password cannot exceed 72 UTF-8 bytes', 400);
-    }
+    const email = validateNormalizedEmail(body.email);
+    const password = validatePasswordPolicy(body.password);
 
     const institutionalId = requireNonEmptyString(
       body.institutionalId,
@@ -89,7 +98,7 @@ export const validateRegister = (req, _res, next) => {
     const validated = {
       name,
       email,
-      password: body.password,
+      password,
       role,
       institutionalId,
       department,
@@ -114,11 +123,7 @@ export const validateLogin = (req, _res, next) => {
       throw new AppError('Request body must be a JSON object', 400);
     }
 
-    const rawEmail = requireNonEmptyString(body.email, 'Email');
-    const email = rawEmail.toLowerCase();
-    if (!EMAIL_REGEX.test(email)) {
-      throw new AppError('Please provide a valid email address', 400);
-    }
+    const email = validateNormalizedEmail(body.email);
 
     if (typeof body.password !== 'string' || body.password.length === 0) {
       throw new AppError('Password is required', 400);
@@ -128,6 +133,62 @@ export const validateLogin = (req, _res, next) => {
       email,
       password: body.password,
     };
+    next();
+  } catch (error) {
+    next(error);
+  }
+};
+
+const ALLOWED_FORGOT_PASSWORD_KEYS = new Set(['email']);
+const ALLOWED_RESET_PASSWORD_KEYS = new Set(['token', 'password']);
+
+export const validateForgotPassword = (req, _res, next) => {
+  try {
+    const body = req.body;
+
+    if (!isPlainObject(body)) {
+      throw new AppError('Request body must be a JSON object', 400);
+    }
+
+    for (const key of Object.keys(body)) {
+      if (!ALLOWED_FORGOT_PASSWORD_KEYS.has(key)) {
+        throw new AppError('Unexpected request fields are not allowed', 400);
+      }
+    }
+
+    const email = validateNormalizedEmail(body.email);
+
+    req.validatedBody = { email };
+    next();
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const validateResetPassword = (req, _res, next) => {
+  try {
+    const body = req.body;
+
+    if (!isPlainObject(body)) {
+      throw new AppError('Request body must be a JSON object', 400);
+    }
+
+    for (const field of RESTRICTED_ADMIN_FIELDS) {
+      if (Object.hasOwn(body, field) && body[field] !== undefined) {
+        throw new AppError('Administrative fields cannot be assigned during password reset', 403);
+      }
+    }
+
+    for (const key of Object.keys(body)) {
+      if (!ALLOWED_RESET_PASSWORD_KEYS.has(key)) {
+        throw new AppError('Unexpected request fields are not allowed', 400);
+      }
+    }
+
+    const token = requireNonEmptyString(body.token, 'Reset token', 256);
+    const password = validatePasswordPolicy(body.password);
+
+    req.validatedBody = { token, password };
     next();
   } catch (error) {
     next(error);

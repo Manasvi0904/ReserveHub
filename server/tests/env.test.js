@@ -9,6 +9,12 @@ const VALID_BASE_ENV = {
   CLIENT_URL: 'http://localhost:5173',
   JWT_SECRET: 'test-only-jwt-secret-key-at-least-32-bytes',
   JWT_EXPIRES_IN: '1d',
+  SMTP_HOST: '',
+  SMTP_PORT: '',
+  SMTP_SECURE: '',
+  SMTP_USER: '',
+  SMTP_PASS: '',
+  SMTP_FROM: '',
 };
 
 const loadEnvInChild = (overrides = {}) =>
@@ -17,7 +23,7 @@ const loadEnvInChild = (overrides = {}) =>
     [
       '--input-type=module',
       '-e',
-      "import env from './config/env.js'; console.log(JSON.stringify({ nodeEnv: env.nodeEnv, port: env.port, clientUrl: env.clientUrl, jwtExpiresIn: env.jwtExpiresIn, jwtSecretBytes: Buffer.byteLength(env.jwtSecret, 'utf8') }));",
+      "import env from './config/env.js'; console.log(JSON.stringify({ nodeEnv: env.nodeEnv, port: env.port, clientUrl: env.clientUrl, jwtExpiresIn: env.jwtExpiresIn, jwtSecretBytes: Buffer.byteLength(env.jwtSecret, 'utf8'), smtp: { host: env.smtp.host, port: env.smtp.port, secure: env.smtp.secure, isConfigured: env.smtp.isConfigured } }));",
     ],
     {
       cwd: process.cwd(),
@@ -74,5 +80,40 @@ describe('Environment configuration validation', () => {
 
     const missingMongo = loadEnvInChild({ MONGO_URI: '' });
     assert.equal(missingMongo.status, 1);
+  });
+
+  it('validates optional SMTP settings without exposing SMTP credentials', () => {
+    const validSmtp = loadEnvInChild({
+      SMTP_HOST: 'smtp.example.com',
+      SMTP_PORT: '465',
+      SMTP_USER: 'mailer@college.edu',
+      SMTP_PASS: 'super-secret-smtp-password',
+      SMTP_FROM: 'ReserveHub <no-reply@college.edu>',
+    });
+    assert.equal(validSmtp.status, 0, validSmtp.stderr);
+    const parsed = JSON.parse(validSmtp.stdout.trim());
+    assert.equal(parsed.smtp.host, 'smtp.example.com');
+    assert.equal(parsed.smtp.port, 465);
+    assert.equal(parsed.smtp.secure, true);
+    assert.equal(parsed.smtp.isConfigured, true);
+
+    const badPort = loadEnvInChild({ SMTP_PORT: '99999' });
+    assert.equal(badPort.status, 1);
+    assert.match(badPort.stderr, /SMTP_PORT/);
+
+    const unpairedUser = loadEnvInChild({
+      SMTP_HOST: 'smtp.example.com',
+      SMTP_USER: 'mailer@college.edu',
+      SMTP_PASS: '',
+    });
+    assert.equal(unpairedUser.status, 1);
+    assert.match(unpairedUser.stderr, /SMTP_USER and SMTP_PASS/);
+
+    const badPassOnly = loadEnvInChild({
+      SMTP_USER: '',
+      SMTP_PASS: 'super-secret-smtp-password',
+    });
+    assert.equal(badPassOnly.status, 1);
+    assert.equal(badPassOnly.stderr.includes('super-secret-smtp-password'), false);
   });
 });

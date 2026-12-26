@@ -1,12 +1,45 @@
 import bcrypt from 'bcryptjs';
+import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import env from '../config/env.js';
 import User from '../models/User.js';
 import AppError from '../utils/AppError.js';
+import { sendPasswordResetEmail } from './emailService.js';
 
 const SALT_ROUNDS = 10;
+export const RESET_TOKEN_TTL_MS = 15 * 60 * 1000;
+export const FORGOT_PASSWORD_GENERIC_MESSAGE =
+  'If an account with that email exists, a password reset link has been sent.';
+const RESET_TOKEN_HEX_REGEX = /^[a-f0-9]{64}$/i;
 const DUMMY_PASSWORD_HASH =
   '$2b$10$invalidDummyHashForTimingProtection00000000000000000000';
+
+const FORGOT_PASSWORD_MIN_RESPONSE_MS = 200;
+
+const hashResetToken = (token) =>
+  crypto.createHash('sha256').update(token).digest('hex');
+
+const sanitizeDeliveryError = (error) => {
+  const raw = typeof error?.message === 'string' ? error.message : 'SMTP delivery error';
+  let sanitized = raw
+    .replace(/mongodb(\+srv)?:\/\/[^@\s]+@/gi, 'mongodb$1://***@')
+    .replace(/https?:\/\/[^\s]+/gi, '[redacted-url]')
+    .replace(/\b[a-f0-9]{64}\b/gi, '[redacted-token]');
+  if (env.smtp?.pass) {
+    sanitized = sanitized.replaceAll(env.smtp.pass, '[redacted-secret]');
+  }
+  return sanitized;
+};
+
+const padForgotPasswordTiming = async (startedAt) => {
+  if (env.nodeEnv === 'test') {
+    return;
+  }
+  const remainingMs = FORGOT_PASSWORD_MIN_RESPONSE_MS - (Date.now() - startedAt);
+  if (remainingMs > 0) {
+    await new Promise((resolve) => setTimeout(resolve, remainingMs));
+  }
+};
 
 export const sanitizeUser = (user) => ({
   id: (user._id || user.id).toString(),
@@ -79,6 +112,10 @@ export const loginUser = async ({ email, password }) => {
     {
       sub: user._id.toString(),
       role: user.role,
+      tokenVersion:
+        typeof user.tokenVersion === 'number' && Number.isInteger(user.tokenVersion)
+          ? user.tokenVersion
+          : 0,
     },
     env.jwtSecret,
     {
@@ -90,5 +127,98 @@ export const loginUser = async ({ email, password }) => {
   return {
     token,
     user: sanitizeUser(user),
+  };
+};
+
+export const requestPasswordReset = async ({ email }) => {
+  const startedAt = Date.now();
+  const normalizedEmail = email.trim().toLowerCase();
+  const user = await User.findOne({ email: normalizedEmail })
+    .select('_id name email')
+    .lean();
+
+  if (!user) {
+    // Perform dummy hashing and response-time padding to reduce enumeration signals.
+    hashResetToken(crypto.randomBytes(32).toString('hex'));
+    await padForgotPasswordTiming(startedAt);
+    return { message: FORGOT_PASSWORD_GENERIC_MESSAGE };
+  }
+
+  const rawToken = crypto.randomBytes(32).toString('hex');
+  const resetPasswordTokenHash = hashResetToken(rawToken);
+  const resetPasswordExpiresAt = new Date(Date.now() + RESET_TOKEN_TTL_MS);
+
+  await User.updateOne(
+    { _id: user._id },
+    {
+      $set: {
+        resetPasswordTokenHash,
+        resetPasswordExpiresAt,
+      },
+    },
+  );
+
+  const resetUrl = `${env.clientUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
+
+  try {
+    await sendPasswordResetEmail({
+      to: user.email,
+      name: user.name,
+      resetUrl,
+    });
+  } catch (error) {
+    await User.updateOne(
+      { _id: user._id, resetPasswordTokenHash },
+      {
+        $unset: {
+          resetPasswordTokenHash: 1,
+          resetPasswordExpiresAt: 1,
+        },
+      },
+    );
+    console.error('Password reset email delivery failed:', sanitizeDeliveryError(error));
+  }
+
+  await padForgotPasswordTiming(startedAt);
+  return { message: FORGOT_PASSWORD_GENERIC_MESSAGE };
+};
+
+export const resetPasswordWithToken = async ({ token, password }) => {
+  if (!RESET_TOKEN_HEX_REGEX.test(token)) {
+    throw new AppError('Invalid or expired password reset token', 400);
+  }
+
+  const resetPasswordTokenHash = hashResetToken(token.toLowerCase());
+  const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
+  const now = new Date();
+
+  const updatedUser = await User.findOneAndUpdate(
+    {
+      resetPasswordTokenHash,
+      resetPasswordExpiresAt: { $gt: now },
+    },
+    {
+      $set: {
+        password: passwordHash,
+      },
+      $inc: {
+        tokenVersion: 1,
+      },
+      $unset: {
+        resetPasswordTokenHash: 1,
+        resetPasswordExpiresAt: 1,
+      },
+    },
+    { returnDocument: 'after' },
+  )
+    .select('_id')
+    .lean();
+
+  if (!updatedUser) {
+    throw new AppError('Invalid or expired password reset token', 400);
+  }
+
+  return {
+    message: 'Password has been reset successfully. You can now log in with your new password.',
   };
 };

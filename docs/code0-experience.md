@@ -6,7 +6,7 @@ Throughout the project, Code0 served strictly as a read-only external reviewer a
 
 ---
 
-## Complete Activity Index (`Activity 1`–`Activity 9`)
+## Complete Activity Index (`Activity 1`–`Activity 10`)
 
 | Activity | Phase & Focus | Supporting Report | Primary Outcome |
 | --- | --- | --- | --- |
@@ -18,7 +18,8 @@ Throughout the project, Code0 served strictly as a read-only external reviewer a
 | **Activity 6** *(Selected)* | Phase 6 Booking & Slot Availability | [reviews/activity-06-review.md](reviews/activity-06-review.md) | Fixed `F5` & `F6` (pending unique index & startup `init()`); disproved `7` false positives (`94/94` tests, `16/16` E2E) |
 | **Activity 7** *(Selected)* | Phase 7 Frontend & Integration | [reviews/activity-07-review.md](reviews/activity-07-review.md) | Accepted `F1` & `F2`, rejected `F3` & `F5`, deferred `F4` (`46/46` browser E2E, `94/94` tests) |
 | **Activity 8** *(Selected)* | Phase 8 Security Hardening | [reviews/activity-08-review.md](reviews/activity-08-review.md) | Rejected `F3`–`F5`, confirmed `F6`–`F8`, deferred `F1`–`F2`; `0` extra edits (`99/99` tests, `8/8` smoke E2E) |
-| **Activity 9** *(Selected)* | Phase 9 Analytics, Calendar & Suggestions | [reviews/activity-09-review.md](reviews/activity-09-review.md) | Intermediate pass: `0/9` confirmed bugs (rejected CSV `window.location.href`); final pass inconclusive -> Phase 9.7 (`113/113` tests) |
+| **Activity 9** | Phase 9 Analytics, Calendar & Suggestions | [reviews/activity-09-review.md](reviews/activity-09-review.md) | Intermediate pass: `0/9` confirmed bugs (rejected CSV `window.location.href`); final pass inconclusive -> Phase 9.7 (`113/113` tests) |
+| **Activity 10** *(Selected)* | Enhancement Phase 1.3 Password Recovery Security Hardening | [reviews/activity-10-review.md](reviews/activity-10-review.md) | Hardened SMTP enumeration parity, concurrent rollback isolation, atomic `tokenVersion` JWT revocation, and browser token hygiene (`123/123` tests, live Mailpit & E2E) |
 
 ---
 
@@ -83,23 +84,21 @@ These five activities represent the strongest evidence of how I worked with Code
   - **Deferred (`2` — `F1`, `F2`):** Kept `16kb` payload guard (`>10×` larger than valid `<= 500`-char payloads) and documented `MemoryStore` as a known single-instance limitation.
   - *(Note: Subsequent manual UI polish — `1–8`h multi-slot selection, modal cleanup, simplified user dashboard, and `slotStarts` legacy backfill — was implemented and verified directly afterward without Code0 review; see Section `4` of [reviews/activity-08-review.md](reviews/activity-08-review.md).)*
 
-### 5. Activity 9 — Phase 9 Enhancements Verification & Inconclusive Final Pass
-- **Development Task / Problem:** Validating Phase 9 features—Admin Analytics (`GET /api/admin/analytics` + dashboard bars), Monday–Sunday Weekly Resource Availability (`/availability/week` + calendar grid), and Smart Alternative Slot Suggestions (`/availability/suggestions` + automatic `409` recovery)—followed by final pre-submission regression review.
-- **How Code0 Assisted & Where It Struggled:**
-  - **Intermediate Review Pass (`9` Findings):** Evaluated Admin Analytics and Weekly Calendar implementation before Phase 9.5, producing `9` claims—none of which held up upon source inspection.
-  - **Final Review Pass (Inconclusive):** Experienced severe response latency and entered a repetitive generation loop without reaching a completed report, requiring manual termination.
-- **Code0 Findings Audited (`9` Intermediate Claims):**
-  - Claimed inactive resources appeared in `topResources` (`#1`) and analytics lacked date filters (`#5`) -> valid observations of intentional Phase 9.2 design (`(Inactive)` is labeled in UI).
-  - Claimed weekly availability used `start`/`end` (`#2`), IST week utilities (`#3`) and hook dependencies (`#4`) were missing, test suites didn't exist (`#7`), and only `94/14` tests / partial features existed (`#6`, `#8`) -> factually incorrect/outdated against the current working tree.
-  - Recommended putting CSV export in `adminUserRoutes` and downloading via `window.location.href` (`#9`) -> **architecture-incompatible bug risk**, since ReserveHub uses Axios `Authorization: Bearer` headers (`localStorage`) rather than auth cookies (`window.location.href` omits headers and would fail with HTTP `401`).
-- **Independent Verification Performed:** Because the intermediate claims conflicted with the files on disk and the final Code0 pass did not finish, I verified the codebase independently with Antigravity: checked line numbers across `adminAnalyticsService.js`, `slotTime.js`, `dateTime.js`, `ResourceBookingPage.jsx`, and `apiClient.js`; identified and fixed the `9–12`h vs `1–8`h booking limit inconsistency (`MAX_BOOKING_HOURS = 8`) in `slotTime.js`, `bookingValidator.js`, and `ResourceBookingPage.jsx` with new regression tests; ran `npm.cmd test` (`113/113` across `18` suites on `reservehub_test`), `npm.cmd run lint` (`0` warnings/errors across `44` files), `npm.cmd run build`, `npm.cmd audit --omit=dev` (`0` vulnerabilities in `server/` and `client/`), and live browser E2E (`reservehub_phase9_final_e2e`).
+### 5. Activity 10 — Enhancement Phase 1.3 Password Recovery Security Hardening
+- **Development Task / Problem:** After adding self-service password recovery (`POST /api/auth/forgot-password`, `POST /api/auth/reset-password`, Nodemailer SMTP integration, `ForgotPasswordPage`, and `ResetPasswordPage`), I needed to verify whether registered accounts could be enumerated during SMTP failures, whether concurrent resets or failed mail deliveries interfered with active tokens, whether prior JWTs survived password resets, and whether reset tokens could leak via logs, referrers, or URL bars.
+- **How Code0 Assisted & Documentation Scope:** Code0 reviewed the initial password recovery changes and flagged findings `F-A1`–`F-A8`. Because verbatim text descriptions for each `F-A1`–`F-A8` ID were not included in the review verification prompt, my verification audit recorded findings honestly against the five explicit security criteria rather than reconstructing unverified claims ([reviews/activity-10-review.md](reviews/activity-10-review.md)).
+- **Independent Verification & Security Fixes Implemented:**
+  1. **Account Enumeration (`authService.js`):** Stopped propagating `503` publicly on SMTP failure (`requestPasswordReset` now catches errors, logs `sanitizeDeliveryError(error)` internally, and returns the exact generic `200` message as unknown emails), alongside dummy SHA-256 token hashing and a `200ms` non-test response floor.
+  2. **Concurrent Recovery Isolation (`authService.js`):** Preserved atomic `findOneAndUpdate` single-use consumption in `resetPasswordWithToken` and scoped failed-SMTP cleanup to `{ _id: user._id, resetPasswordTokenHash }` so a failing earlier SMTP attempt never deletes a newer token.
+  3. **Post-Reset JWT Invalidation (`User.js`, `authService.js`, `authMiddleware.js`):** Added per-user `tokenVersion` (`default: 0`), embedded it in `HS256` JWTs, incremented it atomically (`$inc: { tokenVersion: 1 }`) on password reset, and enforced version matching in `protect` while remaining compatible with existing legacy user documents at version `0`.
+  4. **Token Exposure Hygiene (`authService.js`, `client/index.html`, `ResetPasswordPage.jsx`):** Redacted URLs, 64-hex tokens, MongoDB URIs, and `env.smtp.pass` in error logs, added `<meta name="referrer" content="no-referrer" />` alongside `helmet()`, and scrubbed `?token=` from browser URLs immediately on page capture (`setSearchParams(..., { replace: true })`).
+  5. **SMTP Configuration (`env.js`, `emailService.js`):** Verified environment-only SMTP credentials and test-only `jsonTransport` restrictions.
 - **Final Outcome:**
-  - **Accepted From Code0 Activity 9:** `0` (`0/9` intermediate claims led to edits; `Finding 9` explicitly rejected).
-  - **Final Quality Sign-Off:** Achieved through Phase 9.7 independent source review, the `8`-hour duration fix, `113/113` backend tests, and live isolated E2E verification ([reviews/activity-09-review.md](reviews/activity-09-review.md)).
+  - **Verified & Hardened:** Passed `123/123` automated backend tests (`19` suites on `reservehub_test`), `oxlint` (`0` warnings/errors across `46` files), `vite build` (`2342` modules), `0` production dependency vulnerabilities, live Windows **Mailpit** SMTP delivery/rollback verification (`reservehub_mailpit_verify`), and `10/10` headless Chrome E2E scenarios (`reservehub_phase1_5_verify`) ([reviews/activity-10-review.md](reviews/activity-10-review.md)).
 
 ---
 
-## Earlier Recorded Activities (`Activities 1 & 4` Preserved)
+## Earlier & Additional Recorded Activities (`Activities 1, 4 & 9` Preserved)
 
 ### Activity 1: Backend Architecture Analysis and Code Review (`2026-12-09`)
 - **Phase:** Phase 2 (Backend & Database Foundation) — [evidence/activity-01-review.md](evidence/activity-01-review.md)
@@ -108,6 +107,10 @@ These five activities represent the strongest evidence of how I worked with Code
 ### Activity 4: Phase 4 Admin User Approval Management Review (`2026-12-10`)
 - **Phase:** Phase 4 (Admin User Approval Management) — [evidence/activity-04-review.md](evidence/activity-04-review.md)
 - **Summary:** My initial broad Code0 prompt entered a repetitive loop and halted incomplete after ~50,000 tokens (`6` minutes `15` seconds). Re-running with a shorter focused prompt confirmed zero Critical issues and raised `F1`–`F3`, all of which Antigravity inspection verified as already fixed in Phase 3 (`authMiddleware.js`) or false positives (`findOneAndUpdate` conflict branches in `adminUserService.js`). All `77/77` automated tests (`12` suites), `8` Postman tests, and MongoDB Compass checks passed with `0` code changes.
+
+### Activity 9: Phase 9 Analytics, Weekly Calendar & Inconclusive Final Pass (`2026-12-14`)
+- **Phase:** Phase 9 (Admin Analytics, Weekly Availability & Alternative Suggestions) — [reviews/activity-09-review.md](reviews/activity-09-review.md)
+- **Summary:** Code0's intermediate pass flagged `9` findings against Phase 9.2–9.4 (`0` real bugs: `2` intentional design observations, `5` factual inaccuracies claiming IST week helpers/hooks/tests were missing, `2` outdated baseline references, and `Finding 9` suggesting `window.location.href` CSV downloads that would fail with `401` by omitting Bearer headers). A subsequent final Code0 pass stalled with prolonged latency and repetitive loops and was closed incomplete; I verified the frozen release independently (`MAX_BOOKING_HOURS = 8`, `113/113` tests, and browser E2E checks).
 
 *(Note: [Activity 2](activity-02-review.md) verified schema revisions and fixed the derived `RESOURCE_CATEGORIES` message `M4`; [Activity 5](reviews/activity-05-review.md) audited resource management with `0` Critical/High/Medium findings and `85/85` passing tests.)*
 

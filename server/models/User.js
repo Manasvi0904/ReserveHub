@@ -88,6 +88,18 @@ const userSchema = new mongoose.Schema(
       trim: true,
       maxlength: [500, 'Rejection reason cannot exceed 500 characters'],
     },
+    tokenVersion: {
+      type: Number,
+      default: 0,
+    },
+    resetPasswordTokenHash: {
+      type: String,
+      select: false,
+    },
+    resetPasswordExpiresAt: {
+      type: Date,
+      select: false,
+    },
   },
   {
     timestamps: true,

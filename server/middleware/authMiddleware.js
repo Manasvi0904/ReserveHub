@@ -73,6 +73,20 @@ export const protect = async (req, _res, next) => {
       throw new AppError('Authenticated user no longer exists', 401);
     }
 
+    const currentTokenVersion =
+      typeof user.tokenVersion === 'number' && Number.isInteger(user.tokenVersion)
+        ? user.tokenVersion
+        : 0;
+
+    const tokenVersionMatches =
+      decoded.tokenVersion === undefined
+        ? currentTokenVersion === 0
+        : Number.isInteger(decoded.tokenVersion) && decoded.tokenVersion === currentTokenVersion;
+
+    if (!tokenVersionMatches) {
+      throw new AppError('Session is no longer valid. Please log in again.', 401);
+    }
+
     if (user.approvalStatus === 'pending') {
       throw new AppError('Your account is pending administrator approval', 403);
     }

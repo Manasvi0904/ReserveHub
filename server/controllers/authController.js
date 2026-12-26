@@ -1,4 +1,10 @@
-import { loginUser, registerUser, sanitizeUser } from '../services/authService.js';
+import {
+  loginUser,
+  registerUser,
+  requestPasswordReset,
+  resetPasswordWithToken,
+  sanitizeUser,
+} from '../services/authService.js';
 
 export const register = async (req, res, next) => {
   try {
@@ -34,4 +40,30 @@ export const getMe = (req, res) => {
     success: true,
     user: sanitizeUser(req.user),
   });
+};
+
+export const forgotPassword = async (req, res, next) => {
+  try {
+    const { message } = await requestPasswordReset(req.validatedBody);
+
+    res.status(200).json({
+      success: true,
+      message,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const resetPassword = async (req, res, next) => {
+  try {
+    const { message } = await resetPasswordWithToken(req.validatedBody);
+
+    res.status(200).json({
+      success: true,
+      message,
+    });
+  } catch (error) {
+    next(error);
+  }
 };

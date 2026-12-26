@@ -39,17 +39,17 @@ ReserveHub centralizes account verification, resource visibility, and booking ap
 
 ## Implementation Status & Scope
 
-- **Implemented & Verified:** Complete React + Vite frontend (`client/`), Express 5 REST API (`server/`), MongoDB + Mongoose schemas (`User`, `Resource`, `Booking`), `HS256` JWT authentication & role guards, security hardening (`helmet`, `express-rate-limit`, `16kb` JSON limit), Admin User Verification, Resource Management, Consecutive Multi-Slot Booking (`1–8` hours), **Admin Analytics Dashboard**, **Weekly Availability Calendar**, **Smart Alternative Slot Suggestions** with conflict recovery, **113 automated backend tests (`18` suites)**, clean lint/production build, and isolated browser E2E verification.
-- **Deferred / Not Implemented:** Phase 9.6 Admin CSV Booking Export (intentionally skipped during feature freeze), live cloud deployment, automated `completed` status transitions/cron jobs, email/push notifications, Redis rate-limit stores, and `HttpOnly` cookie auth migration.
+- **Implemented & Verified:** Complete React + Vite frontend (`client/`), Express 5 REST API (`server/`), MongoDB + Mongoose schemas (`User`, `Resource`, `Booking`), `HS256` JWT authentication & role guards, **Forgot Password & Reset Password** with SHA-256 `15`-minute single-use tokens, Nodemailer SMTP delivery, and atomic `tokenVersion` JWT invalidation, security hardening (`helmet`, `express-rate-limit`, `16kb` JSON limit), Admin User Verification, Resource Management, Consecutive Multi-Slot Booking (`1–8` hours), **Admin Analytics Dashboard**, **Weekly Availability Calendar**, **Smart Alternative Slot Suggestions** with conflict recovery, **123 automated backend tests (`19` suites)**, clean lint/production build, local Mailpit SMTP verification, and isolated browser E2E verification.
+- **Deferred / Not Implemented:** Phase 9.6 Admin CSV Booking Export (intentionally skipped during feature freeze), live cloud deployment, production transactional SMTP provider hosting, automated `completed` status transitions/cron jobs, booking email/push notifications, Redis rate-limit stores, and `HttpOnly` cookie auth migration.
 
 ## Core & Advanced Features
 
 ### Core Features
-- **Authentication & RBAC:** `bcryptjs` (`10` salt rounds, `8` chars–`72` UTF-8 bytes), `HS256` Bearer JWT (`exp` validated), case-insensitive `Bearer` parsing, DB-backed `approvalStatus === 'approved'` checks, `GET /api/auth/me` session restoration, and `GuestRoute` / `ProtectedRoute` / `RoleRoute` UI guards.
+- **Authentication, Password Recovery & RBAC:** `bcryptjs` (`10` salt rounds, `8` chars–`72` UTF-8 bytes), `HS256` Bearer JWT (`exp` and `tokenVersion` validated), case-insensitive `Bearer` parsing, DB-backed `approvalStatus === 'approved'` checks, `GET /api/auth/me` session restoration, `GuestRoute` / `ProtectedRoute` / `RoleRoute` UI guards, and self-service **Forgot Password / Reset Password** (`15`-minute SHA-256 hashed single-use reset tokens, generic anti-enumeration responses, browser URL token scrubbing with `no-referrer` protection, and atomic `tokenVersion` invalidation of prior JWTs upon reset).
 - **Admin User Approvals (`/admin/users`):** Filter managed `faculty` and `club_head` accounts, inspect read-only user detail modals (`×` / `Escape` dismissal), and atomically approve or reject accounts (`rejectionReason` optional) with `409` conflict protection.
 - **Resource Management (`/resources`, `/admin/resources`):** Manage resources across `9` categories (`meeting-room`, `conference-room`, `study-room` for placement training, `laboratory`, `seminar-hall`, `auditorium`, `classroom`, `equipment`, `other`) with local visual assets (`8` `.jpg` images + `conference-room.svg` fallback), non-admin active-only DB visibility, category search/filtering, and Admin create/edit/idempotent status toggle *(permanent deletion is not implemented)*.
 - **Multi-Slot Booking Lifecycle (`/resources/:id/book`, `/my-bookings`, `/admin/bookings`):** Select `1–8` consecutive open slots (`08:00–20:00` IST) with live range summaries, non-consecutive & `> 8h` inline validation, atomic Admin approval/rejection, owner cancellation freeing covered slots, and MongoDB partial unique multikey `slotStarts` indexes + startup legacy backfill.
-- **API Hardening:** Auth rate limiters (`10` logins / `5` registrations per IP per `15` min returning `429`), `helmet()`, `X-Powered-By` disabled, allowlisted query/body validation, `16kb` JSON payload limit (`413`), and strict `CLIENT_URL` origin checks.
+- **API Hardening:** Auth rate limiters (`10` logins / `5` registrations / `5` forgot-password / `10` reset-password requests per IP per `15` min returning `429`), `helmet()`, `X-Powered-By` disabled, allowlisted query/body validation, `16kb` JSON payload limit (`413`), and strict `CLIENT_URL` origin checks.
 
 ### Advanced Features (Phase 9)
 - **Admin Analytics Dashboard (`/admin/dashboard` & `GET /api/admin/analytics`):** Parallel MongoDB aggregations for active/inactive resources, booking counts across all `5` statuses, non-admin user counts and pending totals, and **Top 5 Most Booked Resources** horizontal bars explicitly labeled by **approved booking requests (not booked hours)** with loading, empty, and retry states.
@@ -67,8 +67,9 @@ flowchart LR
     SEC --> RT["Express Routes (/api/auth, /api/admin/*, /api/resources, /api/bookings)"]
     RT --> MW["Middleware & Validators (protect, authorizeRoles, allowlist checks)"]
     MW --> CT["Controllers (auth, adminUser, adminAnalytics, resource, booking)"]
-    CT --> SV["Business Services (hashing, approvals, analytics, slot availability & conflict guards)"]
+    CT --> SV["Business Services (hashing, recovery, approvals, analytics, slot availability)"]
     SV --> MD["Mongoose Models (User, Resource, Booking)"]
+    SV -->|"Reset Links"| SMTP["Configurable SMTP (Nodemailer / Local Mailpit)"]
     MD --> DB1["MongoDB: users"]
     MD --> DB2["MongoDB: resources"]
     MD --> DB3["MongoDB: bookings"]
@@ -79,10 +80,10 @@ flowchart LR
 | Layer | Technology |
 | --- | --- |
 | Frontend | React `19` (`react` `^19.3.1`, `react-dom` `^19.3.1`), Vite (`^8.4.0`), Plain CSS (CSS variables, Flexbox, Grid), React Router (`^7.18.7`), Axios (`^1.22.0`), Lucide React (`^1.89.0`), `oxlint` (`^1.94.0`) |
-| Backend | Node.js, Express `5` (`^5.3.0`, ES Modules), `helmet` (`^9.0.0`), `express-rate-limit` (`^8.7.6`), `cors` (`^2.8.6`), `dotenv` (`^18.0.10`) |
+| Backend | Node.js, Express `5` (`^5.3.0`, ES Modules), `nodemailer` (`^11.4.0`), `helmet` (`^9.0.0`), `express-rate-limit` (`^8.7.6`), `cors` (`^2.8.6`), `dotenv` (`^18.0.10`) |
 | Database | Local MongoDB with Mongoose (`^9.13.3`) |
-| Authentication | `bcryptjs` (`^3.0.3`), `jsonwebtoken` (`^9.0.3`, `HS256` Bearer JWT) |
-| Testing | Node.js built-in test runner (`node:test`), `node:assert/strict`, native `fetch`, Playwright/webview browser E2E |
+| Authentication | `bcryptjs` (`^3.0.3`), `jsonwebtoken` (`^9.0.3`, `HS256` Bearer JWT), Node `crypto` SHA-256 reset tokens |
+| Testing | Node.js built-in test runner (`node:test`), `node:assert/strict`, native `fetch`, Playwright/Chrome browser E2E, Mailpit local SMTP sandbox |
 
 ## Project Structure
 
@@ -95,7 +96,7 @@ reservehub/
 │   │   ├── context/            # authContext.js, AuthProvider.jsx
 │   │   ├── hooks/              # useAuth.js
 │   │   ├── layouts/            # AuthLayout.jsx/.css, DashboardLayout.jsx/.css
-│   │   ├── pages/              # 12 route pages + co-located CSS files
+│   │   ├── pages/              # 14 route pages + co-located CSS files
 │   │   ├── services/           # apiClient, auth, adminUser, adminAnalytics, resource, booking
 │   │   ├── styles/             # variables.css, global.css
 │   │   ├── utils/              # dateTime.js (Asia/Kolkata IST), errorUtils.js, resourceMeta.js
@@ -114,8 +115,8 @@ reservehub/
 │   ├── models/                 # Booking.js, Resource.js, User.js
 │   ├── routes/                 # adminAnalytics, adminUser, auth, booking, resource
 │   ├── scripts/                # seed.js, seedAdmin.js
-│   ├── services/               # adminAnalytics, adminUser, auth, booking, resource
-│   ├── tests/                  # 18 automated test suites (*.test.js)
+│   ├── services/               # adminAnalytics, adminUser, auth, booking, emailService, resource
+│   ├── tests/                  # 19 automated test suites (*.test.js)
 │   ├── utils/                  # AppError.js, slotTime.js
 │   ├── validators/             # adminUser, auth, booking, resource validators
 │   ├── app.js
@@ -127,10 +128,11 @@ reservehub/
 │   ├── api-reference.md        # Detailed REST API endpoints, validation & examples
 │   ├── architecture.md         # System design, schemas, security & workflows
 │   ├── code0-experience.md     # Code0 usage log & verified examples
+│   ├── local-smtp-mailpit.md   # Windows Mailpit local SMTP testing setup guide
 │   ├── activity-02-review.md   # Activity 2 schema revision verification
 │   ├── evidence/               # Activity 1, 3 & 4 review evidence
-│   ├── reviews/                # Activity 5–9 verification & Phase 9.7 regression record
-│   └── screenshots/            # 12 verified desktop application screenshots (01–12)
+│   ├── reviews/                # Activity 5–10 verification & hardening records
+│   └── screenshots/            # 15 verified 2880×1800 desktop screenshots (01–15)
 ├── .gitignore
 └── README.md
 ```
@@ -170,7 +172,7 @@ Generate a strong `JWT_SECRET` (at least `32` UTF-8 bytes) and update `server/.e
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-- **`server/.env`:** Set `NODE_ENV=development`, `PORT=5000`, `MONGO_URI=mongodb://127.0.0.1:27017/reservehub`, `CLIENT_URL=http://localhost:5173` *(explicit origin required when `NODE_ENV=production`; no wildcards)*, `JWT_SECRET=<your-secret>`, and `JWT_EXPIRES_IN=1d`.
+- **`server/.env`:** Set `NODE_ENV=development`, `PORT=5000`, `MONGO_URI=mongodb://127.0.0.1:27017/reservehub`, `CLIENT_URL=http://localhost:5173` *(explicit origin required when `NODE_ENV=production`; no wildcards)*, `JWT_SECRET=<your-secret>`, and `JWT_EXPIRES_IN=1d`. For local password recovery email testing on Windows using Mailpit (no Docker or external Mailtrap credentials required), set `SMTP_HOST=127.0.0.1`, `SMTP_PORT=1025`, `SMTP_SECURE=false`, and `SMTP_FROM=ReserveHub <no-reply@reservehub.local>` — see [docs/local-smtp-mailpit.md](docs/local-smtp-mailpit.md).
 - **`client/.env`:** Set `VITE_API_URL=http://localhost:5000/api`.
 
 ### 2. Install Dependencies
@@ -268,7 +270,7 @@ Open **two separate terminals** from the `ReserveHub` repository root:
 | Submit `1–8`h booking requests (`pending`) & cancel own future bookings | Yes | Yes | Submit: No (`403`); Cancel own: Yes |
 | Admin Analytics, User Approvals, Resource Management & Booking Review | No (`403`) | No (`403`) | Yes |
 
-- **Public & Auth Routes:** `/` (`LandingPage`), `/login` (`LoginPage`), `/register` (`RegisterPage`), `*` (`NotFoundPage`).
+- **Public & Auth Routes:** `/` (`LandingPage`), `/login` (`LoginPage`), `/register` (`RegisterPage`), `/forgot-password` (`ForgotPasswordPage`), `/reset-password` (`ResetPasswordPage`), `*` (`NotFoundPage`).
 - **Faculty & Club Head Routes:** `/dashboard`, `/resources`, `/resources/:id/book`, `/my-bookings`.
 - **Admin Routes:** `/admin/dashboard`, `/admin/users`, `/admin/resources`, `/admin/bookings`.
 
@@ -277,7 +279,7 @@ Open **two separate terminals** from the `ReserveHub` repository root:
 Full request payloads, validation constraints, and status codes are documented in [docs/api-reference.md](docs/api-reference.md).
 
 - **Health (`GET /api/health`):** Public database readiness check (`200` / `503`).
-- **Authentication (`/api/auth`):** `POST /register`, `POST /login` (rate-limited with `429`), and `GET /me`.
+- **Authentication & Recovery (`/api/auth`):** `POST /register`, `POST /login`, `POST /forgot-password`, `POST /reset-password` (all independently rate-limited returning `429`), and `GET /me`.
 - **Admin User Management (`/api/admin/users`):** List/inspect `faculty` & `club_head` accounts and atomically `approve` / `reject`.
 - **Admin Analytics (`/api/admin/analytics`):** `GET /` returning resource, booking-status, non-admin user, and top-5 approved resource statistics.
 - **Resource Management (`/api/resources`):** List/inspect resources, Admin create/update/status toggle, plus `/availability`, `/availability/week`, and `/availability/suggestions`.
@@ -285,28 +287,29 @@ Full request payloads, validation constraints, and status codes are documented i
 
 ## Testing & Verification Summary
 
-- **Backend Automated Suite (`cd server && npm test`):** **113 passed, 0 failed, 0 skipped** across **18 suites** running against an isolated `reservehub_test` database (`reservehub` dev data preserved).
-- **Frontend Static Checks (`cd client`):** `npm run lint` (`oxlint`: **0 warnings and 0 errors** across **44** files) and `npm run build` (`vite build` succeeded cleanly).
+- **Backend Automated Suite (`cd server && npm test`):** **123 passed, 0 failed, 0 skipped** across **19 suites** running against an isolated `reservehub_test` database (`reservehub` dev data preserved).
+- **Frontend Static Checks (`cd client`):** `npm run lint` (`oxlint`: **0 warnings and 0 errors** across **46** files) and `npm run build` (`vite build` succeeded cleanly across `2342` modules).
 - **Dependency Security Audit (`npm audit --omit=dev`):** **0 production vulnerabilities** in both `server/` and `client/`.
-- **End-to-End Verification:** Isolated live browser E2E verification passed across registration, approvals, resource management, daily/weekly calendars, `8`-hour policy enforcement, conflict prevention (`409`), admin analytics, slot suggestions + recovery, owner cancellation, desktop/mobile responsiveness, and logout route guards; `GET /api/health` verified `200 OK`.
+- **End-to-End Verification:** Isolated browser E2E verification passed across registration, approvals, **Forgot Password & Reset Password** (live Mailpit inbox delivery, URL token scrubbing, single-use & expiry enforcement, and JWT `tokenVersion` invalidation), resource management, daily/weekly calendars, `8`-hour policy enforcement, conflict prevention (`409`), admin analytics, slot suggestions + recovery, owner cancellation, desktop/mobile responsiveness, and logout route guards; `GET /api/health` verified `200 OK`.
 
 ## Code0 Development Experience
 
-I used the **CodeZero (`Code0`) VS Code extension** as a read-only external code reviewer across development, while handling feature implementation, line-by-line source verification, automated testing (`node:test`, `oxlint`, `vite build`), and live E2E checks through Antigravity. The five entries below are **selected representative examples from nine development review activities** (numbered sequentially `Activity 1`–`Activity 5` for readability, while the underlying evidence files preserve their original development-stage numbering; see [docs/code0-experience.md](docs/code0-experience.md) and logs [Review 01](docs/evidence/activity-01-review.md)–[Review 09](docs/reviews/activity-09-review.md)):
+I used the **CodeZero (`Code0`) VS Code extension** as a read-only external code reviewer across development, while handling feature implementation, line-by-line source verification, automated testing (`node:test`, `oxlint`, `vite build`), and live E2E checks through Antigravity. The five entries below are **selected representative examples from ten development review activities** (numbered sequentially `Activity 1`–`Activity 5` for readability, while the underlying evidence files preserve their original development-stage numbering; see [docs/code0-experience.md](docs/code0-experience.md) and logs [Review 01](docs/evidence/activity-01-review.md)–[Review 10](docs/reviews/activity-10-review.md)):
 
-1. **Activity 1 — Authentication & Authorization Hardening ([evidence](docs/evidence/activity-03-review.md)):** During Phase 3 JWT/RBAC review, Code0 issued a conditional pass highlighting missing JWT `exp` enforcement, case-sensitive `Bearer` parsing, and missing `approvalStatus === 'approved'` re-checks inside `authorizeRoles`. Because its pass was repetitive and left several auth files unreviewed, I used Antigravity to audit the remaining auth modules, implement all three defense-in-depth guards in `authMiddleware.js`, and verify `69/69` backend tests (`11` suites). *(Brute-force rate limiting and password-change revocation were deferred to Phase 8 / production hardening.)*
-2. **Activity 2 — Booking Concurrency & Index Initialization ([evidence](docs/reviews/activity-06-review.md)):** During Phase 6 review, Code0 raised `11` findings claiming missing route guards, missing partial unique indexes, and missing ownership checks. Direct source and `db.integration.test.js` inspection disproved `7` false positives and kept `2` intentional design rules (`F8b`, `F9`), while confirming `2` real gaps (`F5`, `F6`): same-user concurrent duplicate `pending` submissions and unawaited Mongoose index creation before `app.listen`. I added `{ userId: 1, resourceId: 1, startTime: 1 }` partial unique pending protection plus `Promise.all([User.init(), Resource.init(), Booking.init()])`, verifying `94/94` tests (`14` suites) and `16/16` live HTTP E2E scenarios.
-3. **Activity 3 — Frontend UI Robustness & Filter Recovery ([evidence](docs/reviews/activity-07-review.md)):** Reviewing the React SPA, Code0 reported `1` Medium and `4` Low findings. Source inspection accepted `F1` (replacing clickable `Book Now` links on inactive `ResourceCard`s with disabled `Unavailable` buttons) and `F2` (adding a non-blocking warning banner with `Retry` in `AdminBookingsPage.jsx`), rejected `F3` and `F5` as redundant against backend ownership/form checks, and deferred `F4` (`localStorage` JWT trade-off). Verified via browser scenarios (`46/46`), `oxlint`, and `vite build`.
-4. **Activity 4 — Security Hardening Verification ([evidence](docs/reviews/activity-08-review.md)):** After adding `express-rate-limit`, `helmet`, and `16kb` payload limits, Code0 reported `0` Critical/High, `2` Medium, and `6` Low findings. Inspecting `helmet/index.mjs`, `authRoutes.js`, and `errorUtils.js` confirmed `3` positive checks (`F6`–`F8`), disproved `F3` (claiming `helmet@9.0.0` omitted CSP), rejected `F4` (removing test rate-limit isolation would break `auth.register.test.js`) and `F5`, and deferred `F1` (`16kb` limit) and `F2` (`MemoryStore`), resulting in `0` additional code edits (`99/99` tests across `15` suites, `0` prod vulnerabilities, `8/8` smoke E2E). *(Subsequent manual-review multi-slot/dashboard UI updates were verified directly without Code0.)*
-5. **Activity 5 — Phase 9 Feature Review & Inconclusive Final Pass ([evidence](docs/reviews/activity-09-review.md)):** For Admin Analytics and Weekly Availability, Code0's intermediate pass flagged `9` issues (`0` real bugs: `2` intentional designs, `5` false claims about missing utilities/hooks/tests, `2` stale counts, plus `Finding 9` recommending `window.location.href` CSV export, which I rejected because it omits Axios `Bearer` headers and would return `401`). A final Code0 pass stalled with prolonged latency and repetitive loops and was stopped incomplete; I completed Phase 9.7 independently via source audit, enforcing the `8`-hour booking maximum across client/server, `113/113` automated tests (`18` suites), `0` lint warnings/errors (`44` files), `0` prod vulnerabilities, and live browser E2E checks.
+1. **Activity 1 — Authentication & Authorization Hardening ([Review 03](docs/evidence/activity-03-review.md)):** During Phase 3 JWT/RBAC review, Code0 issued a conditional pass highlighting missing JWT `exp` enforcement, case-sensitive `Bearer` parsing, and missing `approvalStatus === 'approved'` re-checks inside `authorizeRoles`. Because its pass was repetitive and left several auth files unreviewed, I used Antigravity to audit the remaining auth modules, implement all three defense-in-depth guards in `authMiddleware.js`, and verify `69/69` backend tests (`11` suites). *(Brute-force rate limiting and password-change revocation were later completed in Phase 8 and Enhancement Phase 1.)*
+2. **Activity 2 — Booking Concurrency & Index Initialization ([Review 06](docs/reviews/activity-06-review.md)):** During Phase 6 review, Code0 raised `11` findings claiming missing route guards, missing partial unique indexes, and missing ownership checks. Direct source and `db.integration.test.js` inspection disproved `7` false positives and kept `2` intentional design rules (`F8b`, `F9`), while confirming `2` real gaps (`F5`, `F6`): same-user concurrent duplicate `pending` submissions and unawaited Mongoose index creation before `app.listen`. I added `{ userId: 1, resourceId: 1, startTime: 1 }` partial unique pending protection plus `Promise.all([User.init(), Resource.init(), Booking.init()])`, verifying `94/94` tests (`14` suites) and `16/16` live HTTP E2E scenarios.
+3. **Activity 3 — Frontend UI Robustness & Filter Recovery ([Review 07](docs/reviews/activity-07-review.md)):** Reviewing the React SPA, Code0 reported `1` Medium and `4` Low findings. Source inspection accepted `F1` (replacing clickable `Book Now` links on inactive `ResourceCard`s with disabled `Unavailable` buttons) and `F2` (adding a non-blocking warning banner with `Retry` in `AdminBookingsPage.jsx`), rejected `F3` and `F5` as redundant against backend ownership/form checks, and deferred `F4` (`localStorage` JWT trade-off). Verified via browser scenarios (`46/46`), `oxlint`, and `vite build`.
+4. **Activity 4 — Security Hardening Verification ([Review 08](docs/reviews/activity-08-review.md)):** After adding `express-rate-limit`, `helmet`, and `16kb` payload limits, Code0 reported `0` Critical/High, `2` Medium, and `6` Low findings. Inspecting `helmet/index.mjs`, `authRoutes.js`, and `errorUtils.js` confirmed `3` positive checks (`F6`–`F8`), disproved `F3` (claiming `helmet@9.0.0` omitted CSP), rejected `F4` (removing test rate-limit isolation would break `auth.register.test.js`) and `F5`, and deferred `F1` (`16kb` limit) and `F2` (`MemoryStore`), resulting in `0` additional code edits (`99/99` tests across `15` suites, `0` prod vulnerabilities, `8/8` smoke E2E). *(Subsequent manual-review multi-slot/dashboard UI updates were verified directly without Code0.)*
+5. **Activity 5 — Password Recovery Security Hardening ([Review 10](docs/reviews/activity-10-review.md)):** Following password recovery implementation, Code0 flagged findings (`F-A1`–`F-A8`, whose exact verbatim list was not preserved in the prompt) across five core security verification domains. Auditing `authService.js`, `authMiddleware.js`, `User.js`, `emailService.js`, `index.html`, and `ResetPasswordPage.jsx` with Antigravity led to key fixes: eliminating SMTP-failure `503` enumeration by always returning a generic `200` alongside dummy reset-token hashing and `200ms` response padding, scoping SMTP error rollback strictly to `{ _id, resetPasswordTokenHash }` for concurrent recovery safety, introducing atomic per-user `tokenVersion` increments in `User` to invalidate prior JWTs after password resets while keeping legacy records compatible, scrubbing `?token=` from browser URLs with `<meta name="referrer" content="no-referrer" />`, and verifying `123/123` automated tests (`19` suites), live Mailpit SMTP delivery, and `10/10` browser E2E checks.
 
-- **Earlier Foundation Reviews:** [Original Review 01 (Phase 2)](docs/evidence/activity-01-review.md) (`env.js` `CLIENT_URL` validation & `db.js` error propagation), [Original Review 02 (Schema Revision)](docs/activity-02-review.md) (`Resource.js` category message fix `M4`), [Original Review 04 (Phase 4)](docs/evidence/activity-04-review.md) (`F1`–`F3` false positives verified after an incomplete ~50k-token loop), and [Original Review 05 (Phase 5)](docs/reviews/activity-05-review.md) (`0` Critical/High/Medium on resource management).
+- **Earlier & Additional Foundation Reviews:** [Original Review 01 (Phase 2)](docs/evidence/activity-01-review.md) (`env.js` `CLIENT_URL` validation & `db.js` error propagation), [Original Review 02 (Schema Revision)](docs/activity-02-review.md) (`Resource.js` category message fix `M4`), [Original Review 04 (Phase 4)](docs/evidence/activity-04-review.md) (`F1`–`F3` false positives verified after an incomplete ~50k-token loop), [Original Review 05 (Phase 5)](docs/reviews/activity-05-review.md) (`0` Critical/High/Medium on resource management), and [Original Review 09 (Phase 9)](docs/reviews/activity-09-review.md) (intermediate `0/9` confirmed bugs, rejected `window.location.href` CSV suggestion, and stalled final pass replaced by independent Phase 9.7 verification).
 
 ## Known Limitations
 
-- **Unimplemented Deferred Scope:** Phase 9.6 Admin CSV Booking Export (skipped), live cloud deployment, automatic `completed` status cron jobs, and email/push notifications.
+- **Unimplemented Deferred Scope:** Phase 9.6 Admin CSV Booking Export (skipped), live cloud deployment, automatic `completed` status cron jobs, and booking status email/push notifications.
+- **Local SMTP Testing vs. Production Email Delivery:** Password recovery emails are verified end-to-end against a local Windows **Mailpit** SMTP sandbox (`127.0.0.1:1025`); production deployments require configuring authenticated `SMTP_*` environment variables for a live transactional email provider.
 - **Single-Instance Rate Limiting:** Auth rate limiters use in-memory `MemoryStore` (resets on restart; not shared across multiple server instances).
-- **JWT Browser Storage:** Tokens use `localStorage` (`reservehub_token`) as an SPA assessment trade-off rather than `HttpOnly` cookies with CSRF protection.
+- **JWT Browser Storage:** Tokens use `localStorage` (`reservehub_token`) as an SPA assessment trade-off rather than `HttpOnly` cookies with CSRF protection (prior JWTs are now invalidated on password reset via `tokenVersion`).
 - **Standalone MongoDB Concurrency Window:** Local standalone MongoDB does not support multi-document transactions across `resources` and `bookings`.
 - **Analytics Metric & Assets:** Top 5 resources rank by count of approved booking requests (not booked hours); `conference-room` uses an `.svg` fallback while the other 8 categories use `.jpg` images.
 
@@ -371,3 +374,18 @@ Admin interface for adding facilities, updating details, and toggling active/ina
 Centralized booking review queue enforcing atomic conflict protection against overlapping approved reservations.
 
 ![Review Bookings table with status filters, requester details, and approve or reject controls](docs/screenshots/12-booking-approval.png)
+
+### 13. Forgot Password Request
+Public recovery request page linked from Login, displaying the institutional email form before sending a 15-minute reset link.
+
+![Forgot Password form with ReserveHub header, email input field, Send Reset Link button, and Back to Login link](docs/screenshots/13-forgot-password.png)
+
+### 14. Password Reset Email Delivery (Mailpit)
+Rendered HTML reset email captured in the local Mailpit sandbox inbox showing sender headers, 15-minute single-use instructions, and action button without exposing raw reset tokens.
+
+![Local Mailpit inbox displaying the delivered Reset your ReserveHub password HTML email preview](docs/screenshots/14-reset-password-email.png)
+
+### 15. Reset Password Form
+Password reset form after URL query token scrubbing (`?token=` removed), enforcing 8-character minimum to 72 UTF-8 byte confirmation rules.
+
+![Reset Password form on /reset-password showing masked New Password and Confirm New Password fields](docs/screenshots/15-reset-password.png)

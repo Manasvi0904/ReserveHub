@@ -29,7 +29,10 @@ apiClient.interceptors.response.use(
     const status = error?.response?.status;
     const requestUrl = error?.config?.url || '';
     const isAuthCredentialRequest =
-      requestUrl.includes('/auth/login') || requestUrl.includes('/auth/register');
+      requestUrl.includes('/auth/login') ||
+      requestUrl.includes('/auth/register') ||
+      requestUrl.includes('/auth/forgot-password') ||
+      requestUrl.includes('/auth/reset-password');
 
     if (status === 401 && !isAuthCredentialRequest && onUnauthorizedCallback) {
       onUnauthorizedCallback();

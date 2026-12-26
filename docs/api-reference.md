@@ -105,12 +105,58 @@ Authenticates credentials and issues an `HS256` JWT (requiring a valid `exp` cla
 
 ---
 
+### `POST /api/auth/forgot-password`
+Public password recovery request endpoint. Generates a 32-byte cryptographically random reset token, stores only its SHA-256 hash (`resetPasswordTokenHash`) with a **15-minute** expiration timestamp (`resetPasswordExpiresAt`), and dispatches the reset URL (`<CLIENT_URL>/reset-password?token=<rawToken>`) via configurable SMTP (`Nodemailer`). Rate-limited to **5 requests per IP per 15 minutes**.
+
+**Security & Anti-Enumeration Rules:**
+- Returns the exact same HTTP `200` generic confirmation whether the email is registered or not, **and even if SMTP delivery fails** (in which case the failing token hash is atomically rolled back using `{ _id, resetPasswordTokenHash }` without disrupting newer concurrent recovery requests, and a redacted error is logged internally).
+- Unknown accounts execute equivalent dummy SHA-256 token hashing plus a `200ms` non-test response floor to reduce timing side channels.
+- Strictly accepts only `{ "email": "..." }`; rejects unexpected keys or invalid email formats with `400`.
+
+**Request:**
+```json
+{
+  "email": "priya.nair@college.edu"
+}
+```
+
+**Status Codes:**
+- `200 OK`: `{ "success": true, "message": "If an account with that email exists, a password reset link has been sent." }`
+- `400 Bad Request`: Missing, invalid, non-string `email`, or unexpected request body fields.
+- `429 Too Many Requests`: Forgot-password rate limit exceeded (`5` requests per IP per `15` minutes).
+
+---
+
+### `POST /api/auth/reset-password`
+Public single-use password reset completion endpoint. Hashes the submitted 64-character hex `token` with SHA-256 and atomically matches an unexpired record (`resetPasswordExpiresAt > now`) via `findOneAndUpdate`, updating the bcrypt (`10` rounds) password hash, incrementing `tokenVersion` by `1` to invalidate all prior JWTs, and unsetting `resetPasswordTokenHash` and `resetPasswordExpiresAt`. Rate-limited to **10 requests per IP per 15 minutes**.
+
+**Validation & Security Rules:**
+- Enforces the password policy (`8` characters minimum, `72` UTF-8 bytes maximum via `Buffer.byteLength`).
+- Rejects client-supplied administrative fields (`approvalStatus`, `reviewedBy`, `reviewedAt`, `rejectionReason`, `role`) with `403`, and unexpected fields with `400`.
+- Single-use and concurrency-safe: expired, malformed, or already-consumed tokens return `400`; existing `role` and `approvalStatus` (`pending`, `approved`, `rejected`) remain unchanged.
+
+**Request:**
+```json
+{
+  "token": "<64-hex-character-reset-token>",
+  "password": "<new-strong-password-8-to-72-utf8-bytes>"
+}
+```
+
+**Status Codes:**
+- `200 OK`: `{ "success": true, "message": "Password has been reset successfully. You can now log in with your new password." }`
+- `400 Bad Request`: Invalid, expired, consumed, or malformed `token`; invalid password policy; or unexpected request body fields.
+- `403 Forbidden`: Client attempted to supply administrative fields or `role`.
+- `429 Too Many Requests`: Reset-password rate limit exceeded (`10` requests per IP per `15` minutes).
+
+---
+
 ### `GET /api/auth/me`
 Protected endpoint returning the authenticated user's live MongoDB profile sanitized without `password`, `_id`, or `__v`.
 
 **Status Codes:**
 - `200 OK`: `{ "success": true, "user": { "id": "...", "name": "...", "email": "...", "role": "...", "approvalStatus": "approved", ... } }`.
-- `401 Unauthorized`: Missing/malformed `Authorization` header, invalid/expired token, missing `exp` claim, or deleted user.
+- `401 Unauthorized`: Missing/malformed `Authorization` header, invalid/expired token, missing `exp` claim, stale `tokenVersion` invalidated by password reset, or deleted user.
 - `403 Forbidden`: User's current database `approvalStatus` is not `"approved"`.
 
 ---

@@ -87,9 +87,14 @@ function LoginPage() {
         </div>
 
         <div className="form-group">
-          <label htmlFor="login-password" className="form-label">
-            Password
-          </label>
+          <div className="form-label-row">
+            <label htmlFor="login-password" className="form-label">
+              Password
+            </label>
+            <Link to="/forgot-password" className="auth-inline-link">
+              Forgot password?
+            </Link>
+          </div>
           <div className="password-field">
             <input
               id="login-password"

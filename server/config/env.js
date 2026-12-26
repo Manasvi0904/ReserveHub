@@ -18,22 +18,66 @@ const failConfig = (message) => {
   process.exit(1);
 };
 
-const parsePort = (rawPort) => {
+const parsePort = (rawPort, fieldName = 'PORT', defaultValue = 5000) => {
   if (rawPort === undefined || rawPort.trim() === '') {
-    return 5000;
+    return defaultValue;
   }
 
   const trimmed = rawPort.trim();
   if (!/^\d+$/.test(trimmed)) {
-    failConfig('PORT must be an integer between 1 and 65535.');
+    failConfig(`${fieldName} must be an integer between 1 and 65535.`);
   }
 
   const port = Number(trimmed);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    failConfig('PORT must be an integer between 1 and 65535.');
+    failConfig(`${fieldName} must be an integer between 1 and 65535.`);
   }
 
   return port;
+};
+
+const parseOptionalBoolean = (rawValue, fieldName, defaultValue) => {
+  if (rawValue === undefined || rawValue.trim() === '') {
+    return defaultValue;
+  }
+
+  const normalized = rawValue.trim().toLowerCase();
+  if (normalized === 'true') {
+    return true;
+  }
+  if (normalized === 'false') {
+    return false;
+  }
+
+  failConfig(`${fieldName} must be either "true" or "false".`);
+};
+
+const parseSmtpConfig = () => {
+  const host = typeof process.env.SMTP_HOST === 'string' ? process.env.SMTP_HOST.trim() : '';
+  const port = parsePort(process.env.SMTP_PORT, 'SMTP_PORT', 587);
+  const secure = parseOptionalBoolean(process.env.SMTP_SECURE, 'SMTP_SECURE', port === 465);
+  const user = typeof process.env.SMTP_USER === 'string' ? process.env.SMTP_USER.trim() : '';
+  const pass = typeof process.env.SMTP_PASS === 'string' ? process.env.SMTP_PASS : '';
+  const rawFrom = typeof process.env.SMTP_FROM === 'string' ? process.env.SMTP_FROM.trim() : '';
+  const from = rawFrom || user;
+
+  if ((user.length > 0 && pass.length === 0) || (pass.length > 0 && user.length === 0)) {
+    failConfig('SMTP_USER and SMTP_PASS must both be configured together.');
+  }
+
+  if (host.length > 0 && from.length === 0) {
+    failConfig('SMTP_FROM (or SMTP_USER) is required when SMTP_HOST is configured.');
+  }
+
+  return Object.freeze({
+    host,
+    port,
+    secure,
+    user,
+    pass,
+    from,
+    isConfigured: host.length > 0 && from.length > 0,
+  });
 };
 
 const parseClientUrl = (rawClientUrl, nodeEnv) => {
@@ -126,11 +170,12 @@ const nodeEnv =
 
 const env = Object.freeze({
   nodeEnv,
-  port: parsePort(process.env.PORT),
+  port: parsePort(process.env.PORT, 'PORT', 5000),
   mongoUri: rawMongoUri.trim(),
   clientUrl: parseClientUrl(process.env.CLIENT_URL, nodeEnv),
   jwtSecret: parseJwtSecret(process.env.JWT_SECRET),
   jwtExpiresIn: parseJwtExpiresIn(process.env.JWT_EXPIRES_IN),
+  smtp: parseSmtpConfig(),
 });
 
 export default env;
