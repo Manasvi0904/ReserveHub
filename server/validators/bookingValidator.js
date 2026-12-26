@@ -14,7 +14,13 @@ import {
 
 const ALLOWED_BOOKING_STATUSES = new Set(BOOKING_STATUSES);
 const ALLOWED_CREATE_KEYS = new Set(['resourceId', 'startTime', 'endTime', 'purpose']);
-const ALLOWED_ADMIN_LIST_QUERY_KEYS = new Set(['status', 'resourceId', 'userId']);
+const ALLOWED_ADMIN_LIST_QUERY_KEYS = new Set([
+  'status',
+  'resourceId',
+  'userId',
+  'startDate',
+  'endDate',
+]);
 
 const isPlainObject = (value) =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -242,42 +248,65 @@ export const validateListMyBookingsQuery = (req, _res, next) => {
   }
 };
 
+const parseAdminBookingFilterQuery = (query = {}) => {
+  if (!isPlainObject(query)) {
+    throw new AppError('Invalid query parameters', 400);
+  }
+
+  rejectUnexpectedKeys(
+    query,
+    ALLOWED_ADMIN_LIST_QUERY_KEYS,
+    (key) => `Unexpected query parameter: ${key}`,
+  );
+
+  const validatedQuery = {};
+  if (Object.hasOwn(query, 'status') && query.status !== undefined) {
+    validatedQuery.status = validateStatusQueryValue(query.status);
+  }
+  if (Object.hasOwn(query, 'resourceId') && query.resourceId !== undefined) {
+    validatedQuery.resourceId = validateObjectIdValue(
+      requireSingleQueryString(query.resourceId, 'resourceId'),
+      'resourceId',
+    );
+  }
+  if (Object.hasOwn(query, 'userId') && query.userId !== undefined) {
+    validatedQuery.userId = validateObjectIdValue(
+      requireSingleQueryString(query.userId, 'userId'),
+      'userId',
+    );
+  }
+  if (Object.hasOwn(query, 'startDate') && query.startDate !== undefined) {
+    validatedQuery.startDate = parseIstDateString(
+      requireSingleQueryString(query.startDate, 'startDate'),
+    );
+  }
+  if (Object.hasOwn(query, 'endDate') && query.endDate !== undefined) {
+    validatedQuery.endDate = parseIstDateString(
+      requireSingleQueryString(query.endDate, 'endDate'),
+    );
+  }
+
+  if (
+    validatedQuery.startDate &&
+    validatedQuery.endDate &&
+    validatedQuery.startDate > validatedQuery.endDate
+  ) {
+    throw new AppError('startDate cannot be after endDate', 400);
+  }
+
+  return validatedQuery;
+};
+
 export const validateListAllBookingsQuery = (req, _res, next) => {
   try {
-    const query = req.query || {};
-    if (!isPlainObject(query)) {
-      throw new AppError('Invalid query parameters', 400);
-    }
-
-    rejectUnexpectedKeys(
-      query,
-      ALLOWED_ADMIN_LIST_QUERY_KEYS,
-      (key) => `Unexpected query parameter: ${key}`,
-    );
-
-    const validatedQuery = {};
-    if (Object.hasOwn(query, 'status') && query.status !== undefined) {
-      validatedQuery.status = validateStatusQueryValue(query.status);
-    }
-    if (Object.hasOwn(query, 'resourceId') && query.resourceId !== undefined) {
-      validatedQuery.resourceId = validateObjectIdValue(
-        requireSingleQueryString(query.resourceId, 'resourceId'),
-        'resourceId',
-      );
-    }
-    if (Object.hasOwn(query, 'userId') && query.userId !== undefined) {
-      validatedQuery.userId = validateObjectIdValue(
-        requireSingleQueryString(query.userId, 'userId'),
-        'userId',
-      );
-    }
-
-    req.validatedQuery = validatedQuery;
+    req.validatedQuery = parseAdminBookingFilterQuery(req.query || {});
     next();
   } catch (error) {
     next(error);
   }
 };
+
+export const validateExportBookingsQuery = validateListAllBookingsQuery;
 
 export const validateReviewBooking = (req, _res, next) => {
   try {

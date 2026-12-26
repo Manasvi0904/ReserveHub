@@ -50,6 +50,14 @@ export const getIstDateString = (date = new Date()) => {
   return `${year}-${month}-${day}`;
 };
 
+export const formatIstTimeString = (date) => {
+  const ist = new Date(date.getTime() + IST_OFFSET_MS);
+  return `${pad2(ist.getUTCHours())}:${pad2(ist.getUTCMinutes())}`;
+};
+
+export const formatIstDateTimeString = (date) =>
+  `${getIstDateString(date)} ${formatIstTimeString(date)}`;
+
 export const parseIstDateString = (rawDate) => {
   const match = DATE_ONLY_REGEX.exec(rawDate);
   if (!match) {

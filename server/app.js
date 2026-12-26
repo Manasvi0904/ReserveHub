@@ -5,6 +5,7 @@ import mongoose from 'mongoose';
 import env from './config/env.js';
 import { errorHandler, notFound } from './middleware/errorMiddleware.js';
 import adminAnalyticsRoutes from './routes/adminAnalyticsRoutes.js';
+import adminBookingRoutes from './routes/adminBookingRoutes.js';
 import adminUserRoutes from './routes/adminUserRoutes.js';
 import { createAuthRouter } from './routes/authRoutes.js';
 import bookingRoutes from './routes/bookingRoutes.js';
@@ -31,6 +32,7 @@ export const createApp = (options = {}) => {
   app.use(
     cors({
       origin: env.clientUrl,
+      exposedHeaders: ['Content-Disposition'],
     }),
   );
   app.use(express.json({ limit: '16kb' }));
@@ -54,6 +56,7 @@ export const createApp = (options = {}) => {
   app.use('/api/auth', createAuthRouter(options.authRateLimit));
   app.use('/api/admin/users', adminUserRoutes);
   app.use('/api/admin/analytics', adminAnalyticsRoutes);
+  app.use('/api/admin/bookings', adminBookingRoutes);
   app.use('/api/resources', resourceRoutes);
   app.use('/api/bookings', bookingRoutes);
 

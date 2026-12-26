@@ -2,6 +2,7 @@ import {
   approveBooking as approveBookingRecord,
   cancelBooking as cancelBookingRecord,
   createBookingRequest,
+  exportBookingsAsCsv,
   getBookingById as findBookingById,
   getResourceAvailability as fetchResourceAvailability,
   getResourceAvailabilitySuggestions as fetchResourceAvailabilitySuggestions,
@@ -109,6 +110,20 @@ export const getAllBookings = async (req, res, next) => {
       count: bookings.length,
       bookings,
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const exportAdminBookingsCsv = async (req, res, next) => {
+  try {
+    const { csv, filename } = await exportBookingsAsCsv({
+      filters: req.validatedQuery,
+    });
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.status(200).send(csv);
   } catch (error) {
     next(error);
   }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ClipboardList, X } from 'lucide-react';
+import { ClipboardList, Download, X } from 'lucide-react';
 import AlertBanner from '../components/common/AlertBanner.jsx';
 import ConfirmDialog from '../components/common/ConfirmDialog.jsx';
 import EmptyState from '../components/common/EmptyState.jsx';
@@ -35,7 +35,10 @@ function AdminBookingsPage() {
   const [isRetryingResources, setIsRetryingResources] = useState(false);
   const [statusFilter, setStatusFilter] = useState('all');
   const [resourceFilter, setResourceFilter] = useState('all');
+  const [startDateFilter, setStartDateFilter] = useState('');
+  const [endDateFilter, setEndDateFilter] = useState('');
   const [isLoading, setIsLoading] = useState(true);
+  const [isExporting, setIsExporting] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
@@ -44,21 +47,35 @@ function AdminBookingsPage() {
   const [adminNote, setAdminNote] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const refreshBookings = useCallback(async (status, resourceId, { preserveError = false } = {}) => {
-    try {
-      const data = await bookingService.listAllBookings({ status, resourceId });
-      setBookings(Array.isArray(data?.bookings) ? data.bookings : []);
-      if (!preserveError) {
-        setError('');
+  const refreshBookings = useCallback(
+    async (status, resourceId, startDate, endDate, { preserveError = false } = {}) => {
+      if (startDate && endDate && startDate > endDate) {
+        setError('Start date cannot be after end date.');
+        setIsLoading(false);
+        return;
       }
-    } catch (err) {
-      if (!preserveError) {
-        setError(extractErrorMessage(err, 'Unable to load booking requests.'));
+
+      try {
+        const data = await bookingService.listAllBookings({
+          status,
+          resourceId,
+          startDate,
+          endDate,
+        });
+        setBookings(Array.isArray(data?.bookings) ? data.bookings : []);
+        if (!preserveError) {
+          setError('');
+        }
+      } catch (err) {
+        if (!preserveError) {
+          setError(extractErrorMessage(err, 'Unable to load booking requests.'));
+        }
+      } finally {
+        setIsLoading(false);
       }
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+    },
+    [],
+  );
 
   useEffect(() => {
     let isMounted = true;
@@ -98,10 +115,20 @@ function AdminBookingsPage() {
     let isMounted = true;
 
     const loadInitial = async () => {
+      if (startDateFilter && endDateFilter && startDateFilter > endDateFilter) {
+        if (isMounted) {
+          setError('Start date cannot be after end date.');
+          setIsLoading(false);
+        }
+        return;
+      }
+
       try {
         const data = await bookingService.listAllBookings({
           status: statusFilter,
           resourceId: resourceFilter,
+          startDate: startDateFilter,
+          endDate: endDateFilter,
         });
         if (isMounted) {
           setBookings(Array.isArray(data?.bookings) ? data.bookings : []);
@@ -122,7 +149,7 @@ function AdminBookingsPage() {
     return () => {
       isMounted = false;
     };
-  }, [statusFilter, resourceFilter]);
+  }, [statusFilter, resourceFilter, startDateFilter, endDateFilter]);
 
   useEffect(() => {
     if (!detailBooking) return undefined;
@@ -132,6 +159,41 @@ function AdminBookingsPage() {
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
   }, [detailBooking]);
+
+  const handleExportCsv = async () => {
+    if (startDateFilter && endDateFilter && startDateFilter > endDateFilter) {
+      setError('Start date cannot be after end date.');
+      return;
+    }
+
+    setIsExporting(true);
+    setError('');
+    setSuccessMsg('');
+    try {
+      const { blob, filename } = await bookingService.exportBookingsCsv({
+        status: statusFilter,
+        resourceId: resourceFilter,
+        startDate: startDateFilter,
+        endDate: endDateFilter,
+      });
+
+      const downloadUrl = URL.createObjectURL(blob);
+      try {
+        const link = document.createElement('a');
+        link.href = downloadUrl;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      } finally {
+        setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+      }
+    } catch (err) {
+      setError(extractErrorMessage(err, 'Unable to export bookings CSV right now.'));
+    } finally {
+      setIsExporting(false);
+    }
+  };
 
   const handleConfirmReview = async () => {
     if (!reviewAction) return;
@@ -155,12 +217,14 @@ function AdminBookingsPage() {
       setReviewAction(null);
       setAdminNote('');
       setIsLoading(true);
-      await refreshBookings(statusFilter, resourceFilter);
+      await refreshBookings(statusFilter, resourceFilter, startDateFilter, endDateFilter);
     } catch (err) {
       setReviewAction(null);
       setAdminNote('');
       setError(extractErrorMessage(err, 'Unable to update booking status.'));
-      await refreshBookings(statusFilter, resourceFilter, { preserveError: true });
+      await refreshBookings(statusFilter, resourceFilter, startDateFilter, endDateFilter, {
+        preserveError: true,
+      });
     } finally {
       setIsSubmitting(false);
     }
@@ -175,6 +239,16 @@ function AdminBookingsPage() {
             Approve or reject pending campus reservation requests in Asia/Kolkata IST.
           </p>
         </div>
+
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={handleExportCsv}
+          disabled={isExporting}
+        >
+          <Download size={17} aria-hidden="true" />
+          <span>{isExporting ? 'Exporting CSV...' : 'Export CSV'}</span>
+        </button>
       </header>
 
       <div className="admin-toolbar">
@@ -222,6 +296,55 @@ function AdminBookingsPage() {
             ))}
           </select>
         </div>
+
+        <div className="admin-toolbar-date-group">
+          <label htmlFor="admin-booking-start-date" className="admin-toolbar-date-label">
+            From
+          </label>
+          <input
+            id="admin-booking-start-date"
+            type="date"
+            className="form-input admin-toolbar-date"
+            value={startDateFilter}
+            onChange={(e) => {
+              setIsLoading(true);
+              setError('');
+              setStartDateFilter(e.target.value);
+            }}
+          />
+        </div>
+
+        <div className="admin-toolbar-date-group">
+          <label htmlFor="admin-booking-end-date" className="admin-toolbar-date-label">
+            To
+          </label>
+          <input
+            id="admin-booking-end-date"
+            type="date"
+            className="form-input admin-toolbar-date"
+            value={endDateFilter}
+            onChange={(e) => {
+              setIsLoading(true);
+              setError('');
+              setEndDateFilter(e.target.value);
+            }}
+          />
+        </div>
+
+        {(startDateFilter || endDateFilter) && (
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={() => {
+              setIsLoading(true);
+              setError('');
+              setStartDateFilter('');
+              setEndDateFilter('');
+            }}
+          >
+            Clear Dates
+          </button>
+        )}
       </div>
 
       {successMsg && (
@@ -268,16 +391,22 @@ function AdminBookingsPage() {
         <EmptyState
           icon={ClipboardList}
           title="No Matching Bookings"
-          description="No reservations match your selected status or resource filter."
+          description="No reservations match your selected filters."
           action={
-            (statusFilter !== 'all' || resourceFilter !== 'all') && (
+            (statusFilter !== 'all' ||
+              resourceFilter !== 'all' ||
+              startDateFilter ||
+              endDateFilter) && (
               <button
                 type="button"
                 className="btn btn-outline"
                 onClick={() => {
                   setIsLoading(true);
+                  setError('');
                   setStatusFilter('all');
                   setResourceFilter('all');
+                  setStartDateFilter('');
+                  setEndDateFilter('');
                 }}
               >
                 Clear Filters

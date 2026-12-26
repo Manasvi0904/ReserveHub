@@ -6,7 +6,7 @@ Throughout the project, Code0 served strictly as a read-only external reviewer a
 
 ---
 
-## Complete Activity Index (`Activity 1`–`Activity 10`)
+## Complete Activity Index (`Activity 1`–`Activity 11`)
 
 | Activity | Phase & Focus | Supporting Report | Primary Outcome |
 | --- | --- | --- | --- |
@@ -20,6 +20,7 @@ Throughout the project, Code0 served strictly as a read-only external reviewer a
 | **Activity 8** *(Selected)* | Phase 8 Security Hardening | [reviews/activity-08-review.md](reviews/activity-08-review.md) | Rejected `F3`–`F5`, confirmed `F6`–`F8`, deferred `F1`–`F2`; `0` extra edits (`99/99` tests, `8/8` smoke E2E) |
 | **Activity 9** | Phase 9 Analytics, Calendar & Suggestions | [reviews/activity-09-review.md](reviews/activity-09-review.md) | Intermediate pass: `0/9` confirmed bugs (rejected CSV `window.location.href`); final pass inconclusive -> Phase 9.7 (`113/113` tests) |
 | **Activity 10** *(Selected)* | Enhancement Phase 1.3 Password Recovery Security Hardening | [reviews/activity-10-review.md](reviews/activity-10-review.md) | Hardened SMTP enumeration parity, concurrent rollback isolation, atomic `tokenVersion` JWT revocation, and browser token hygiene (`123/123` tests, live Mailpit & E2E) |
+| **Activity 11** | Enhancement Phase 2 Admin Booking CSV Export Review | [reviews/activity-11-review.md](reviews/activity-11-review.md) | Hardened formula-injection regex against leading whitespace/control chars, deferred `revokeObjectURL`, fixed CORS `Content-Disposition` exposure during browser E2E (`129/129` tests) |
 
 ---
 
@@ -98,7 +99,7 @@ These five activities represent the strongest evidence of how I worked with Code
 
 ---
 
-## Earlier & Additional Recorded Activities (`Activities 1, 4 & 9` Preserved)
+## Earlier & Additional Recorded Activities (`Activities 1, 4, 9 & 11` Preserved)
 
 ### Activity 1: Backend Architecture Analysis and Code Review (`2026-12-09`)
 - **Phase:** Phase 2 (Backend & Database Foundation) — [evidence/activity-01-review.md](evidence/activity-01-review.md)
@@ -111,6 +112,10 @@ These five activities represent the strongest evidence of how I worked with Code
 ### Activity 9: Phase 9 Analytics, Weekly Calendar & Inconclusive Final Pass (`2026-12-14`)
 - **Phase:** Phase 9 (Admin Analytics, Weekly Availability & Alternative Suggestions) — [reviews/activity-09-review.md](reviews/activity-09-review.md)
 - **Summary:** Code0's intermediate pass flagged `9` findings against Phase 9.2–9.4 (`0` real bugs: `2` intentional design observations, `5` factual inaccuracies claiming IST week helpers/hooks/tests were missing, `2` outdated baseline references, and `Finding 9` suggesting `window.location.href` CSV downloads that would fail with `401` by omitting Bearer headers). A subsequent final Code0 pass stalled with prolonged latency and repetitive loops and was closed incomplete; I verified the frozen release independently (`MAX_BOOKING_HOURS = 8`, `113/113` tests, and browser E2E checks).
+
+### Activity 11: Enhancement Phase 2 Admin Booking CSV Export Review (`2026-12-26`)
+- **Phase:** Enhancement Phase 2 (Admin Booking CSV Export) — [reviews/activity-11-review.md](reviews/activity-11-review.md)
+- **Summary:** After implementing `GET /api/admin/bookings/export` and the authenticated Axios Blob download UI on `/admin/bookings`, review verified admin RBAC, filter parity, non-PII field selection, and route precedence while surfacing three Low hardening items: broadening `FORMULA_INJECTION_REGEX` in `server/utils/csvExport.js` to catch formulas preceded by newlines, control characters, and Unicode spaces; deferring `URL.revokeObjectURL` cleanup in `AdminBookingsPage.jsx`; and expanding `admin.bookingsExport.test.js` (`6` tests covering IST midnight rollover, single-bound/userId filters, and orphaned references), while deferring cursor streaming, extra export indexes, and UTF-8 BOM. Subsequent live Chrome E2E verification (`9/9` checks) also caught and fixed missing CORS `exposedHeaders: ['Content-Disposition']` in `server/app.js`, passing `129/129` backend tests across `20` suites.
 
 *(Note: [Activity 2](activity-02-review.md) verified schema revisions and fixed the derived `RESOURCE_CATEGORIES` message `M4`; [Activity 5](reviews/activity-05-review.md) audited resource management with `0` Critical/High/Medium findings and `85/85` passing tests.)*
 

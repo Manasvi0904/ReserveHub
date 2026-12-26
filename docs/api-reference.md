@@ -333,11 +333,42 @@ Requires authentication (`protect`).
 | --- | --- | --- | --- |
 | `POST /api/bookings` | `faculty`, `club_head` (`admin` -> `403`) | Submit a future `1–8`h `pending` request (`resourceId`, `startTime`, `endTime`, `purpose`) | `201`, `400`, `401`, `403`, `404`, `409` |
 | `GET /api/bookings/my` | `faculty`, `club_head`, `admin` | List caller's own bookings (optional `?status=pending\|approved\|rejected\|cancelled\|completed`) | `200`, `400`, `401`, `403` |
-| `GET /api/bookings` | `admin` only | List all bookings (optional `?status`, `?resourceId`, `?userId`) | `200`, `400`, `401`, `403` |
+| `GET /api/bookings` | `admin` only | List all bookings (optional `?status`, `?resourceId`, `?userId`, `?startDate`, `?endDate`) | `200`, `400`, `401`, `403` |
 | `GET /api/bookings/:id` | `admin` or booking owner | View single booking (`403` for non-owners) | `200`, `400`, `401`, `403`, `404` |
 | `PATCH /api/bookings/:id/approve` | `admin` only | Atomically approve a `pending` future booking on an active resource (optional `adminNote`) | `200`, `400`, `401`, `403`, `404`, `409` |
 | `PATCH /api/bookings/:id/reject` | `admin` only | Atomically reject a `pending` booking (optional `adminNote`) | `200`, `400`, `401`, `403`, `404`, `409` |
 | `PATCH /api/bookings/:id/cancel` | Booking owner only | Cancel own future `pending` or `approved` booking (`403` for non-owners; frees approved slots immediately) | `200`, `400`, `401`, `403`, `404`, `409` |
+
+---
+
+## Admin Booking CSV Export (`/api/admin/bookings`)
+
+Requires `admin` authentication (`protect` + `authorizeRoles('admin')`). Mounted before `/api/bookings` so `/export` never conflicts with dynamic `/:id` booking routes.
+
+### `GET /api/admin/bookings/export`
+Exports all bookings matching active filters (sorted by `startTime` descending, then `createdAt` descending) as a downloadable UTF-8 CSV without pagination caps.
+
+**Supported Query Filters (All Optional):**
+- `status`: One of `pending`, `approved`, `rejected`, `cancelled`, `completed`.
+- `resourceId`: Valid 24-character MongoDB `ObjectId`.
+- `userId`: Valid 24-character MongoDB `ObjectId`.
+- `startDate` / `endDate`: Valid `YYYY-MM-DD` `Asia/Kolkata` calendar dates (`startTime >= YYYY-MM-DDT00:00:00.000+05:30` and `startTime <= YYYY-MM-DDT23:59:59.999+05:30`).
+
+**Validation & Security Rules:**
+- Rejects unexpected parameters, duplicate query arrays, non-strings, invalid IDs/statuses/calendar dates, and reversed ranges (`startDate > endDate`) with HTTP `400`.
+- Rejects unauthenticated callers (`401`) and non-admin or unapproved accounts (`403`).
+- Omits emails, institutional IDs, passwords, `tokenVersion`, and reset token hashes (populating only `userId.name`, `userId.role`, `resourceId.name`, and `reviewedBy.name`).
+- Protects against CSV formula injection (CWE-1236) by prefixing `'` before cells beginning with `=`, `+`, `-`, `@`, `\t`, `\r`, or any leading whitespace/control characters followed by those tokens, and applies RFC 4180 quoting (`""` quote doubling for `,`, `"`, `\n`, `\r`).
+
+**Response Headers (`200 OK`):**
+- `Content-Type: text/csv; charset=utf-8`
+- `Content-Disposition: attachment; filename="reservehub-bookings-YYYY-MM-DD.csv"`
+- `Access-Control-Expose-Headers: Content-Disposition` *(enabled via CORS so browser Axios clients read the filename)*
+
+**Exported CSV Columns (`13`):**
+`Booking ID`, `Resource Name`, `Requester Name`, `Requester Role`, `Booking Date (IST)`, `Start Time (IST)`, `End Time (IST)`, `Duration (Hours)`, `Purpose`, `Status`, `Reviewed By`, `Reviewed At (IST)`, `Admin Note`
+
+**Empty Result Behavior:** When zero bookings match the supplied filters, returns HTTP `200 OK` with `text/csv; charset=utf-8` headers and a valid header-only CSV (`1` header row, `0` data rows).
 
 **Request Examples:**
 ```json

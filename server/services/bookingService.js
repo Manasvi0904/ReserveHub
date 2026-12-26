@@ -1,16 +1,42 @@
 import Booking from '../models/Booking.js';
 import Resource from '../models/Resource.js';
 import AppError from '../utils/AppError.js';
+import { buildCsvDocument } from '../utils/csvExport.js';
 import {
   BOOKING_TIMEZONE,
   ONE_HOUR_MS,
   OPERATING_END_HOUR,
   buildDailySlots,
   computeSlotStarts,
+  formatIstDateTimeString,
+  formatIstTimeString,
+  getIstDateString,
   getIstOperatingDayBounds,
   getIstWeekRange,
   shiftIstDateString,
 } from '../utils/slotTime.js';
+
+const BOOKING_EXPORT_HEADERS = [
+  'Booking ID',
+  'Resource Name',
+  'Requester Name',
+  'Requester Role',
+  'Booking Date (IST)',
+  'Start Time (IST)',
+  'End Time (IST)',
+  'Duration (Hours)',
+  'Purpose',
+  'Status',
+  'Reviewed By',
+  'Reviewed At (IST)',
+  'Admin Note',
+];
+
+const BOOKING_EXPORT_POPULATE = [
+  { path: 'userId', select: 'name role' },
+  { path: 'resourceId', select: 'name' },
+  { path: 'reviewedBy', select: 'name' },
+];
 
 const BOOKING_POPULATE = [
   {
@@ -374,12 +400,29 @@ export const listMyBookings = async ({ userId, filters = {} }) => {
   return bookings.map(formatBooking);
 };
 
-export const listAllBookings = async ({ filters = {} } = {}) => {
+const buildAdminBookingFilterQuery = (filters = {}) => {
   const query = {
     ...(filters.status ? { status: filters.status } : {}),
     ...(filters.resourceId ? { resourceId: filters.resourceId } : {}),
     ...(filters.userId ? { userId: filters.userId } : {}),
   };
+
+  if (filters.startDate || filters.endDate) {
+    query.startTime = {
+      ...(filters.startDate
+        ? { $gte: new Date(`${filters.startDate}T00:00:00.000+05:30`) }
+        : {}),
+      ...(filters.endDate
+        ? { $lte: new Date(`${filters.endDate}T23:59:59.999+05:30`) }
+        : {}),
+    };
+  }
+
+  return query;
+};
+
+export const listAllBookings = async ({ filters = {} } = {}) => {
+  const query = buildAdminBookingFilterQuery(filters);
 
   const bookings = await Booking.find(query)
     .sort({ createdAt: -1 })
@@ -387,6 +430,49 @@ export const listAllBookings = async ({ filters = {} } = {}) => {
     .lean();
 
   return bookings.map(formatBooking);
+};
+
+export const exportBookingsAsCsv = async ({ filters = {} } = {}) => {
+  const query = buildAdminBookingFilterQuery(filters);
+
+  const bookings = await Booking.find(query)
+    .sort({ startTime: -1, createdAt: -1 })
+    .populate(BOOKING_EXPORT_POPULATE)
+    .lean();
+
+  const rows = bookings.map((booking) => {
+    const start = new Date(booking.startTime);
+    const end = new Date(booking.endTime);
+    const durationHours = Number(((end.getTime() - start.getTime()) / ONE_HOUR_MS).toFixed(2));
+    const reviewedAtText = booking.reviewedAt
+      ? formatIstDateTimeString(new Date(booking.reviewedAt))
+      : '';
+
+    return [
+      booking._id.toString(),
+      isPopulatedDocument(booking.resourceId) ? booking.resourceId.name : '',
+      isPopulatedDocument(booking.userId) ? booking.userId.name : '',
+      isPopulatedDocument(booking.userId) ? booking.userId.role : '',
+      getIstDateString(start),
+      formatIstTimeString(start),
+      formatIstTimeString(end),
+      durationHours,
+      booking.purpose || '',
+      booking.status || '',
+      isPopulatedDocument(booking.reviewedBy) ? booking.reviewedBy.name : '',
+      reviewedAtText,
+      booking.adminNote || '',
+    ];
+  });
+
+  const csv = buildCsvDocument(BOOKING_EXPORT_HEADERS, rows);
+  const filename = `reservehub-bookings-${getIstDateString(new Date())}.csv`;
+
+  return {
+    csv,
+    filename,
+    count: bookings.length,
+  };
 };
 
 export const getBookingById = async ({ bookingId, requesterId, isAdmin = false }) => {

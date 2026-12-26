@@ -20,7 +20,13 @@ export const listMyBookings = async ({ status } = {}) => {
   return data;
 };
 
-export const listAllBookings = async ({ status, resourceId, userId } = {}) => {
+const buildAdminBookingFilterParams = ({
+  status,
+  resourceId,
+  userId,
+  startDate,
+  endDate,
+} = {}) => {
   const params = {};
   if (status && status !== 'all') {
     params.status = status;
@@ -31,9 +37,52 @@ export const listAllBookings = async ({ status, resourceId, userId } = {}) => {
   if (userId && userId !== 'all') {
     params.userId = userId;
   }
+  if (typeof startDate === 'string' && startDate.trim()) {
+    params.startDate = startDate.trim();
+  }
+  if (typeof endDate === 'string' && endDate.trim()) {
+    params.endDate = endDate.trim();
+  }
+  return params;
+};
 
+const parseCsvFilename = (contentDisposition) => {
+  if (typeof contentDisposition !== 'string') {
+    return 'reservehub-bookings.csv';
+  }
+  const match = /filename="?([a-zA-Z0-9._-]+)"?/i.exec(contentDisposition);
+  return match?.[1] || 'reservehub-bookings.csv';
+};
+
+export const listAllBookings = async (filters = {}) => {
+  const params = buildAdminBookingFilterParams(filters);
   const { data } = await apiClient.get('/bookings', { params });
   return data;
+};
+
+export const exportBookingsCsv = async (filters = {}) => {
+  const params = buildAdminBookingFilterParams(filters);
+  try {
+    const response = await apiClient.get('/admin/bookings/export', {
+      params,
+      responseType: 'blob',
+    });
+
+    return {
+      blob: response.data,
+      filename: parseCsvFilename(response.headers?.['content-disposition']),
+    };
+  } catch (error) {
+    if (error?.response?.data instanceof Blob) {
+      try {
+        const text = await error.response.data.text();
+        error.response.data = JSON.parse(text);
+      } catch {
+        // Retain original error when response blob is not JSON.
+      }
+    }
+    throw error;
+  }
 };
 
 export const getBookingById = async (bookingId) => {
